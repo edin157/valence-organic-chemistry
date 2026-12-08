@@ -20,6 +20,7 @@ const ASSETS = [
   './quiz_data.js',
   './quiz_pads.js',
   './quiz_mode.js',
+  './tutorial_hand.js',
   './app.js'
 ];
 
