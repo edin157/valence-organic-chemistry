@@ -1,8 +1,8 @@
 /**
- * sw.js — Offline-First Service Worker for Valence Hashi PWA (v5)
- * Caches all 17 modular app files so installed devices work 100% offline.
+ * sw.js — Offline-First Service Worker for Valence Organic Chemistry PWA (v6)
+ * Caches all modular app files so installed devices work 100% offline.
  */
-const CACHE_NAME = 'valence-hashi-v5';
+const CACHE_NAME = 'valence-hashi-v6';
 const ASSETS = [
   './',
   './index.html',
