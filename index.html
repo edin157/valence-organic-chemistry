@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Valence Hashi: Organic Chemistry Lab</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">VH</div>
+        <div>
+          <h1>Valence Hashi <span class="th-lbl">เคมีอินทรีย์</span></h1>
+          <div class="brand-sub">
+            <span id="compoundsBadge" class="engine-pill">…</span>
+            <span id="engineBadge" class="engine-pill">…</span>
+            <span id="builderBadge" class="engine-pill">…</span>
+            <span id="viewer3dBadge" class="engine-pill">…</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 TOP-LEVEL MODES (with EN / ไทย bilingual labels) -->
+      <div class="mode-tabs" role="tablist">
+        <button class="btn active" data-mode="demo">🎓 Demo <span class="th-lbl">สาธิต</span></button>
+        <button class="btn" data-mode="unlimited">♾️ Unlimited <span class="th-lbl">สุ่ม</span></button>
+        <button class="btn" data-mode="manualh">🧪 Manual H <span class="th-lbl">เติม H</span></button>
+        <button class="btn" data-mode="builder">🛠️ Builder <span class="th-lbl">สร้างสาร</span></button>
+        <button class="btn purple" data-mode="react">⚗️ React <span class="th-lbl">ปฏิกิริยา</span></button>
+        <button class="btn amber" data-mode="quiz">🎯 Quiz <span class="th-lbl">แบบทดสอบ</span></button>
+      </div>
+
+      <div class="top-actions">
+        <button id="openChemDexBtn" class="btn sm emerald" title="Molecule Collection &amp; Real-World Uses">📖 ChemDex</button>
+        <button id="toggleLangBtn" class="btn sm" title="Toggle English + Thai Terms">EN/ไทย</button>
+        <button id="toggleThemeBtn" class="btn sm" title="Switch Dark / Paper Worksheet Theme">☀️ Paper</button>
+        <button id="openAccountBtn" class="btn sm primary" title="Guest / Account &amp; Multi-Device Sync">👤 Guest</button>
+        <button id="installAppBtn" class="btn sm amber" style="display:none;" title="Install as Offline App">⬇️ Install</button>
+        <button id="toggleLPBtn" class="btn sm active" title="Toggle Lone Pairs &amp; Formal Charges">•• LP</button>
+        <button id="toggleDisplayBtn" class="btn sm" title="Shortcut: E">El ⇄ 4,3,2,1</button>
+      </div>
+    </header>
+
+    <section id="subbar" class="subbar"></section>
+
+    <!-- BUILDER 1-TAP ELEMENT STAMP & H-FILL BAR -->
+    <section id="stampBar" class="stamp-bar">
+      <div class="stamp-group" id="elStampGroup">
+        <span class="hint-text" style="font-weight:700;">Stamp <span class="th-lbl">วางธาตุ</span>:</span>
+        <button class="btn xs active" data-stamp="C">C</button>
+        <button class="btn xs" data-stamp="H">H</button>
+        <button class="btn xs" data-stamp="O">O</button>
+        <button class="btn xs" data-stamp="N">N</button>
+        <button class="btn xs" data-stamp="Cl">Cl</button>
+        <button class="btn xs" data-stamp="Br">Br</button>
+        <button class="btn xs" data-stamp="F">F</button>
+        <button class="btn xs" data-stamp="S">S</button>
+        <button class="btn xs" data-stamp="TYPE">✏️ Type…</button>
+      </div>
+      <div class="stamp-group">
+        <button id="fillHBtn" class="btn emerald xs">+ Fill H <span class="th-lbl">เติม H</span></button>
+        <button id="stripHBtn" class="btn danger xs">− Strip H <span class="th-lbl">ลบ H</span></button>
+      </div>
+    </section>
+
+    <!-- MAIN 2D BOARD + SIDEBAR WORKSPACE (Demo / Unlimited / Manual H / Builder) -->
+    <main class="workspace" id="mainWorkspace">
+      <section class="board-card">
+        <div class="board-stage" id="boardStage">
+          <svg id="boardSvg" viewBox="0 0 760 520" preserveAspectRatio="xMidYMid meet"></svg>
+
+          <div id="moveHintPill">
+            <span id="moveHintText">✥ Tap an empty grid dot to move atom</span>
+            <button id="cancelMoveBtn" class="btn xs">Cancel</button>
+          </div>
+
+          <div id="resonancePill" class="res-pill">
+            <span>Resonance <span class="th-lbl">เรโซแนนซ์</span>:</span>
+            <button id="resPrevBtn" class="btn xs">◀</button>
+            <span id="resIdxLbl" style="font-family:var(--font-mono);font-size:11px;">1/2</span>
+            <button id="resNextBtn" class="btn xs">▶</button>
+            <button id="resHybridBtn" class="btn xs purple">Hybrid</button>
+          </div>
+
+          <div class="board-hud-top">
+            <button id="undoBtn" class="btn xs" title="Undo (Ctrl+Z)">↶</button>
+            <button id="redoBtn" class="btn xs" title="Redo (Ctrl+Y)">↷</button>
+            <button id="zoomOutBtn" class="btn xs" title="Zoom Out">−</button>
+            <span id="zoomLbl" class="zoom-lbl">100%</span>
+            <button id="zoomInBtn" class="btn xs" title="Zoom In">+</button>
+            <button id="zoomFitBtn" class="btn xs" title="Reset View">Fit</button>
+          </div>
+
+          <div id="boardToast" role="status" aria-live="polite"></div>
+
+          <div id="inlineInputWrap">
+            <input id="inlineSymbolInput" type="text" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="C, O-, N+, S6" />
+            <button id="inlineOkBtn" class="btn primary sm">✓</button>
+          </div>
+
+          <div id="atomPopover">
+            <div class="pop-head">
+              <span id="popTitle">Atom C</span>
+              <button id="popCloseBtn" class="btn xs" style="padding:1px 5px;">✕</button>
+            </div>
+            <div class="pop-row">
+              <button id="popMoveBtn" class="btn xs">✥ Move</button>
+              <button id="popEditBtn" class="btn xs">✏️ Sym</button>
+              <button id="popChargeMinus" class="btn xs amber">q−</button>
+              <button id="popChargePlus" class="btn xs amber">q+</button>
+              <button id="popDelBtn" class="btn xs danger">🗑️</button>
+            </div>
+          </div>
+
+          <div id="completeBanner" role="dialog" aria-live="polite">
+            <div class="banner-info">
+              <div class="banner-title">🎉 Molecule Complete! <span class="th-lbl">สำเร็จ!</span></div>
+              <div class="banner-sub" id="bannerSub">—</div>
+            </div>
+            <div class="banner-actions" id="bannerActions"></div>
+          </div>
+        </div>
+
+        <div class="inspector-bar">
+          <div class="insp-chips" id="inspectorContent">
+            <span class="hint-text">Tap atom to sync 2D↔Skeletal↔3D &amp; inspect Hybridization • 2-finger pan/pinch</span>
+          </div>
+          <button id="clearInspectBtn" class="btn xs" style="display:none;">✕</button>
+        </div>
+
+        <div class="fg-strip" id="fgStrip">
+          <span class="hint-text" style="font-size:11px;">Groups <span class="th-lbl">หมู่ฟังก์ชัน</span>:</span>
+          <div class="fg-chips" id="fgChips"><span class="hint-text" style="font-size:11px;">—</span></div>
+        </div>
+
+        <div class="legend-bar">
+          <span class="leg-item"><span class="leg-line" style="background:var(--bond-1)"></span>Single <span class="th-lbl">เดี่ยว</span></span>
+          <span class="leg-item"><span class="leg-line" style="background:var(--bond-2)"></span>Double <span class="th-lbl">คู่</span></span>
+          <span class="leg-item"><span class="leg-line" style="background:var(--bond-3)"></span>Triple <span class="th-lbl">สาม</span></span>
+          <span class="leg-item">★ Chiral</span>
+          <span class="leg-item">🔒 Fixed</span>
+          <span class="leg-item"><span class="leg-swatch" style="background:#1e3a8a;border-color:#60a5fa"></span>H</span>
+          <span class="leg-item"><span class="leg-swatch" style="background:#15803d;border-color:#4ade80"></span>C</span>
+          <span class="leg-item"><span class="leg-swatch" style="background:#f8fafc;border-color:#94a3b8"></span>O</span>
+          <span class="leg-item"><span class="leg-swatch" style="background:#eab308;border-color:#fef08a"></span>N</span>
+          <span class="leg-item"><span class="leg-swatch" style="background:#fbbf24;border-color:#0f172a"></span>LP</span>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="card" id="demoFocusCard">
+          <div class="card-header">
+            <span class="card-title">Active Demo Focus <span class="th-lbl">บทเรียน</span></span>
+            <span class="fg-pill" id="demoFocusBadge">Alkene</span>
+          </div>
+          <div class="demo-focus-title" id="demoFocusTitle">—</div>
+          <div class="demo-focus-desc" id="demoFocusDesc">—</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Structure / 3D <span class="th-lbl">โครงสร้าง</span></span>
+            <div style="display:flex;gap:4px;">
+              <button id="toggle3dBtn" class="btn xs purple">🧊 3D</button>
+              <button id="toggleTextbookBtn" class="btn xs active">120° Style</button>
+              <button id="toggleSkeletalCHBtn" class="btn xs active">⭕ Ring</button>
+            </div>
+          </div>
+
+          <div class="skeletal-tabs" id="skeletalTabs">
+            <button class="btn active" data-skeltab="auto">⚛️ Auto</button>
+            <button class="btn" data-skeltab="draw">✏️ Draw</button>
+            <button class="btn" data-skeltab="image">🖼️ Photo</button>
+          </div>
+
+          <div class="skeletal-wrap">
+            <svg id="skeletalSvg" viewBox="0 0 330 175" preserveAspectRatio="xMidYMid meet"></svg>
+            <div id="skeletalImgWrap">
+              <img id="skeletalImg" alt="Uploaded structure" />
+              <div id="uploadPlaceholder" class="upload-placeholder">
+                <span style="font-size:20px;">📷</span>
+                <span>Tap to take photo or upload</span>
+              </div>
+            </div>
+            <canvas id="drawCanvas" width="660" height="350"></canvas>
+            <canvas id="viewer3dCanvas"></canvas>
+          </div>
+
+          <div class="skel-toolbar" id="toolbar3d">
+            <div class="tool-row">
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                <button class="btn xs" id="style3dBtn">Ball-Stick</button>
+                <button class="btn xs active" id="spin3dBtn">↻ Spin</button>
+                <button class="btn xs active" id="labels3dBtn">Abc</button>
+                <button class="btn xs amber" id="polarity3dBtn" title="Electrostatic δ⁺/δ⁻ Polarity Map">🌡️ δ±</button>
+                <button class="btn xs purple" id="mirror3dBtn" title="Enantiomer Mirror View">🪞 Mirror</button>
+                <button class="btn xs" id="reset3dBtn">↺</button>
+              </div>
+              <button class="btn primary xs" id="expand3dBtn">⛶ Expand</button>
+            </div>
+          </div>
+
+          <div class="skel-toolbar" id="drawToolbar">
+            <div class="tool-row">
+              <div class="stamp-row" id="drawToolRow">
+                <button class="btn xs active" data-dtool="pen">✏️ Bond</button>
+                <button class="btn xs" data-dtool="O">O</button>
+                <button class="btn xs" data-dtool="N">N</button>
+                <button class="btn xs" data-dtool="Cl">Cl</button>
+                <button class="btn xs" data-dtool="S">S</button>
+                <button class="btn xs" data-dtool="F">F</button>
+              </div>
+              <div style="display:flex;gap:4px;">
+                <button class="btn xs" id="undoDrawBtn">↶</button>
+                <button class="btn xs danger" id="clearDrawBtn">Clear</button>
+              </div>
+            </div>
+            <div class="tool-row">
+              <span id="drawDetectStat" class="hint-text" style="font-size:10.5px;">Sketch bonds (2 parallel = double)</span>
+              <button class="btn primary xs" id="convertDrawBtn">⚡ Build Lewis</button>
+            </div>
+          </div>
+
+          <div class="skel-toolbar" id="imageToolbar">
+            <input type="file" id="skeletalFileInput" accept="image/*" style="display:none;" />
+            <input type="file" id="skeletalCameraInput" accept="image/*" capture="environment" style="display:none;" />
+            <div class="tool-row">
+              <button class="btn xs" id="cameraImgBtn">📷 Camera</button>
+              <button class="btn xs" id="uploadImgBtn">📤 Upload</button>
+              <button class="btn primary xs" id="scanImgBtn">⚡ Scan</button>
+              <button class="btn emerald xs" id="traceImgBtn">✏️ Trace</button>
+              <button class="btn xs danger" id="removeImgBtn">✕</button>
+            </div>
+          </div>
+
+          <div class="formula-stack" id="formulaStack">
+            <div class="formula-box" id="boxMol">
+              <div class="formula-box-head">
+                <span class="formula-label">Molecular Formula <span class="th-lbl">สูตรโมเลกุล</span></span>
+                <button id="nextIsomerBtn" class="btn xs purple" style="display:none;">⇄ Isomer</button>
+              </div>
+              <div class="formula-value" id="molFormulaVal">—</div>
+              <div class="input-build-row">
+                <input class="formula-input" id="molFormulaInput" type="text" placeholder="e.g. C4H8, C8H10, C2H2Cl2" />
+                <button class="btn primary xs" id="buildFromMolBtn">⚡ Build</button>
+              </div>
+            </div>
+
+            <div class="formula-box" id="boxCond">
+              <div class="formula-box-head"><span class="formula-label">Condensed Formula <span class="th-lbl">สูตรแบบย่อ</span></span></div>
+              <div class="formula-value" id="condFormulaVal">—</div>
+              <div class="input-build-row">
+                <input class="formula-input" id="condFormulaInput" type="text" placeholder="e.g. (CH3)3C(CH2)2COOH or HC≡CH" />
+                <button class="btn primary xs" id="buildFromCondBtn">⚡ Build</button>
+              </div>
+              <div class="chem-kbd" data-target="condFormulaInput">
+                <button type="button" class="kbd-btn" data-ins="-">–</button>
+                <button type="button" class="kbd-btn dbl" data-ins="=">=</button>
+                <button type="button" class="kbd-btn trp" data-ins="≡">≡</button>
+                <button type="button" class="kbd-btn" data-ins="()">( )</button>
+                <button type="button" class="kbd-btn" data-ins="CH3">CH₃</button>
+                <button type="button" class="kbd-btn" data-ins="CH2">CH₂</button>
+                <button type="button" class="kbd-btn" data-ins="OH">OH</button>
+                <button type="button" class="kbd-btn" data-ins="COOH">COOH</button>
+              </div>
+            </div>
+
+            <div class="formula-box" id="boxName">
+              <div class="formula-box-head">
+                <span class="formula-label">Common / IUPAC Name <span class="th-lbl">ชื่อสาร</span></span>
+                <div style="display:flex;gap:4px;">
+                  <button id="pinCompareBtn" class="btn xs" title="Pin to compare side-by-side with another isomer">📌 Compare</button>
+                  <button id="explainNameBtn" class="btn xs purple">? Explain</button>
+                </div>
+              </div>
+              <div class="formula-value name-val" id="commonNameVal">—</div>
+              <div id="thaiNameVal" class="th-sub-name"></div>
+              <div class="input-build-row">
+                <input class="formula-input name-inp" id="commonNameInput" type="text" placeholder="e.g. PET, PVC, diesel, salicylic acid" />
+                <button class="btn primary xs" id="buildFromNameBtn">⚡ Build</button>
+              </div>
+              <div id="iupacExplainBox"><div class="iupac-chips" id="iupacChips"></div></div>
+            </div>
+          </div>
+
+          <div id="compareDrawer" class="compare-drawer">
+            <div class="card-header">
+              <span class="formula-label" style="color:#7dd3fc;">📌 Pinned Comparison <span class="th-lbl">เปรียบเทียบไอโซเมอร์</span></span>
+              <button id="clearCompareBtn" class="btn xs">✕</button>
+            </div>
+            <div id="compareGrid" class="compare-grid"></div>
+          </div>
+        </div>
+
+        <!-- PHYSICAL PROPERTY & ACIDITY PREDICTOR -->
+        <div class="card" id="propCard">
+          <div class="card-header">
+            <span class="card-title">Properties &amp; Acidity <span class="th-lbl">สมบัติกายภาพ</span></span>
+            <span id="chiralCountBadge" class="fg-pill" style="display:none;">★ 0 Chiral</span>
+          </div>
+          <div class="prop-grid">
+            <div class="stat-tile"><span class="stat-k">Polarity <span class="th-lbl">สภาพขั้ว</span></span><span class="stat-v prop-v" id="propPolarity">—</span></div>
+            <div class="stat-tile"><span class="stat-k">H-Bonding <span class="th-lbl">พันธะ H</span></span><span class="stat-v prop-v" id="propHBond">—</span></div>
+            <div class="stat-tile"><span class="stat-k">Solubility <span class="th-lbl">การละลาย</span></span><span class="stat-v prop-v" id="propSolubility">—</span></div>
+            <div class="stat-tile"><span class="stat-k">Est. BP <span class="th-lbl">จุดเดือด</span></span><span class="stat-v prop-v" id="propBP">—</span></div>
+            <div class="stat-tile"><span class="stat-k">Acidity (pKₐ) <span class="th-lbl">ความเป็นกรด</span></span><span class="stat-v prop-v" id="propPKa">—</span></div>
+            <div class="stat-tile"><span class="stat-k">Cis/Trans? <span class="th-lbl">ซิส/ทรานส์</span></span><span class="stat-v prop-v" id="propCisTrans">—</span></div>
+          </div>
+        </div>
+
+        <!-- TOPOLOGY, MASS & IHD -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Topology, Mass &amp; IHD <span class="th-lbl">มวลโมเลกุล</span></span>
+            <span id="topologyStatus" style="font-size:11.5px;font-weight:700;color:var(--muted);">Ready</span>
+          </div>
+          <div class="math-grid">
+            <div class="stat-tile"><span class="stat-k">Atoms / Links</span><span class="stat-v" id="statVE">0 / 0</span></div>
+            <div class="stat-tile"><span class="stat-k">Rings (μ)</span><span class="stat-v" id="statRings">0</span></div>
+            <div class="stat-tile"><span class="stat-k">IHD (DoU)</span><span class="stat-v" id="statIHD">0</span></div>
+            <div class="stat-tile"><span class="stat-k">Molar Mass</span><span class="stat-v" id="statMass">0.0 g</span></div>
+            <div class="stat-tile"><span class="stat-k">Free e⁻</span><span class="stat-v" id="statFree">0</span></div>
+            <div class="stat-tile"><span class="stat-k">Net Charge</span><span class="stat-v" id="statCharge">0</span></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- DEDICATED ORGANIC ALCHEMY & BEFORE/AFTER REACTION SCREEN (⚗️ React)   -->
+    <!-- ===================================================================== -->
+    <section id="reactScreen" class="react-screen">
+      <div class="alch-layout">
+        <div class="alch-main">
+          <div id="alchChallengeBar" class="alch-challenge-bar">
+            <div id="alchChallengeText" class="hint-text" style="color:#fde68a;font-weight:700;"></div>
+            <div style="display:flex;gap:5px;">
+              <button id="alchNextChallBtn" class="btn xs amber">Next Goal →</button>
+              <button id="alchCloseChallBtn" class="btn xs">✕</button>
+            </div>
+          </div>
+
+          <div class="alch-bench-card">
+            <div class="card-header">
+              <span class="card-title" style="color:#e9d5ff;">⚗️ Organic Alchemy Bench <span class="th-lbl">โต๊ะผสมสารและปฏิกิริยา</span></span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                <button id="alchCondHeat" class="btn xs" title="Toggle Heat (Δ / 100°C)">🔥 Heat (Δ) <span class="th-lbl">ความร้อน</span></button>
+                <button id="alchCondAcid" class="btn xs" title="Toggle Acid Catalyst (H⁺ / H₂SO₄)">🧪 Acid (H⁺) <span class="th-lbl">กรด</span></button>
+                <button id="alchCondCat" class="btn xs" title="Toggle Metal Catalyst (Pt / FeCl₃)">⚙️ Catalyst <span class="th-lbl">ตัวเร่ง</span></button>
+                <button id="alchLabStrictBtn" class="btn xs purple" title="Toggle Free Mix vs Required Lab Conditions">🔓 Free Mix</button>
+                <button id="alchClearBenchBtn" class="btn xs danger">Clear <span class="th-lbl">ล้าง</span></button>
+              </div>
+            </div>
+
+            <div id="alchDropZone" class="alch-drop-zone">
+              <div id="alchSlotA" class="alch-slot" data-slot="A">
+                <span class="hint-text">Drop or Tap Molecule A</span>
+              </div>
+              <div class="alch-plus">+</div>
+              <div id="alchSlotB" class="alch-slot" data-slot="B">
+                <span class="hint-text">Drop or Tap Reagent / Molecule B</span>
+              </div>
+              <button id="alchMixBtn" class="btn primary alch-mix-btn">⚡ React! <span class="th-lbl">ทำปฏิกิริยา</span></button>
+            </div>
+
+            <div id="alchResultCard" class="alch-result-card">
+              <div class="alch-res-head">
+                <span id="alchRxnTitle" class="alch-rxn-title">Drag or tap two blocks to discover a reaction!</span>
+                <div style="display:flex;gap:5px;">
+                  <button id="alchUseProdBtn" class="btn xs emerald" style="display:none;">↺ Use Product Next <span class="th-lbl">ใช้สารนี้ต่อ</span></button>
+                  <button id="alchOpen3dBtn" class="btn xs purple" style="display:none;">🧊 Open in Lab <span class="th-lbl">ดู 3D</span></button>
+                </div>
+              </div>
+
+              <div id="alchBeforeAfter" class="alch-ba-grid">
+                <div class="alch-ba-box before">
+                  <span class="ba-badge red">BEFORE (Reactants) <span class="th-lbl">สารตั้งต้น</span></span>
+                  <div id="alchBeforeSvg" class="ba-svg"></div>
+                  <div id="alchBeforeLbl" class="ba-lbl">—</div>
+                </div>
+                <div class="alch-ba-arrow">
+                  <span id="alchCondTop" class="ba-cond"></span>
+                  <span class="ba-arrow-sym">⟶</span>
+                  <span id="alchCondBot" class="ba-cond"></span>
+                </div>
+                <div class="alch-ba-box after">
+                  <span class="ba-badge green">AFTER (Product) <span class="th-lbl">ผลิตภัณฑ์</span></span>
+                  <div id="alchAfterSvg" class="ba-svg"></div>
+                  <div id="alchAfterLbl" class="ba-lbl">—</div>
+                </div>
+              </div>
+
+              <div id="alchEduGrid" class="alch-edu-grid" style="display:none;">
+                <div class="alch-edu-tile">
+                  <span class="edu-k">⚙️ How It Works <span class="th-lbl">กลไกปฏิกิริยา</span></span>
+                  <p id="alchEduHow">—</p>
+                </div>
+                <div class="alch-edu-tile">
+                  <span class="edu-k">🧬 Which Compounds Can Do This <span class="th-lbl">สารที่เกิดปฏิกิริยานี้ได้</span></span>
+                  <p id="alchEduWho">—</p>
+                </div>
+                <div class="alch-edu-tile">
+                  <span class="edu-k">🌍 Real-World Usage <span class="th-lbl">การนำไปใช้ประโยชน์</span></span>
+                  <p id="alchEduUse">—</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="alch-shelf-card">
+          <div class="card-header">
+            <span class="card-title">🧱 Substance Blocks <span class="th-lbl">คลังสาร</span></span>
+            <span id="alchDiscCount" class="engine-pill">All Unlocked</span>
+          </div>
+          <input id="alchSearchInp" class="formula-input name-inp" type="text" placeholder="Filter blocks (e.g. ethene, Br2, KMnO4)…" />
+          <div class="alch-cat-tabs" id="alchCatTabs">
+            <button class="btn xs active" data-acat="ALL">All <span class="th-lbl">ทั้งหมด</span></button>
+            <button class="btn xs" data-acat="reagent">🧪 Reagents <span class="th-lbl">รีเอเจนต์</span></button>
+            <button class="btn xs" data-acat="hydrocarbon">⛽ Hydrocarbons</button>
+            <button class="btn xs" data-acat="functional">🧬 Alcohols/Acids</button>
+            <button class="btn xs" data-acat="aromatic">⬡ Aromatics</button>
+          </div>
+          <div id="alchShelfGrid" class="alch-shelf-grid"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- DEDICATED SPLIT-SCREEN QUIZ VIEW (🎯 Quiz v2.3)                       -->
+    <!-- ===================================================================== -->
+    <section id="quizScreen" class="quiz-screen">
+      <div class="qs-action-bar">
+        <button id="qsRevealBtn" class="btn amber sm">👁️ Reveal Answer <span class="th-lbl">เฉลย</span></button>
+        <div class="qs-center-meta">
+          <button id="qsTutorialBtn" class="btn purple sm">❓ Tutorial <span class="th-lbl">วิธีเล่น</span></button>
+          <span id="qsScoreBadge" class="engine-pill">Score 0/0 • 🔥 0</span>
+          <span id="qsTimerBadge" class="fg-pill" style="display:none;">⏱️ 60s</span>
+          <span id="qsHeartsBadge" class="fg-pill" style="display:none;">❤️❤️❤️</span>
+        </div>
+        <button id="qsSkipBtn" class="btn sm">⏭️ Skip Question <span class="th-lbl">ข้ามข้อ</span></button>
+      </div>
+
+      <div class="qs-top">
+        <div class="card-header">
+          <span id="qsTypePill" class="fg-pill">🎯 Quiz</span>
+          <div id="qsTypeFilters" class="qs-type-bar">
+            <button class="btn xs active" data-qtype="skeletal_draw">✏️ Skeletal <span class="th-lbl">เส้นและมุม</span></button>
+            <button class="btn xs active" data-qtype="naming">🏷️ Naming <span class="th-lbl">เรียกชื่อ</span></button>
+            <button class="btn xs active" data-qtype="condensed_type">( ) Bracket <span class="th-lbl">แบบย่อ</span></button>
+            <button class="btn xs active" data-qtype="lewis_grid">🧪 Lewis <span class="th-lbl">เส้นพันธะ</span></button>
+            <button class="btn xs active" data-qtype="choices">☑️ Choices <span class="th-lbl">ตัวเลือก</span></button>
+          </div>
+        </div>
+
+        <div id="qsMasteryBar" class="mastery-row"></div>
+        <div id="qsQuestionText" class="qs-q-text">Select your question types above and start practicing!</div>
+        <div id="qsQuestionVisual" class="qs-q-visual"></div>
+        <div id="qsHintBanner" class="qs-hint-banner"></div>
+      </div>
+
+      <div class="qs-bottom">
+        <!-- 1. NAMING / MOLECULAR FORMULA + 3-STACK WRONG HISTORY BANNER -->
+        <div id="qBoxNaming" class="q-ans-box">
+          <div id="qsWrongStack" class="qs-wrong-stack"></div>
+          <input id="qNameInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Type IUPAC name or molecular formula…" />
+          <input id="qCommonInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Common / Plastic / Oil name (optional)…" style="display:none;" />
+        </div>
+
+        <!-- 2. BRACKET / CONDENSED FORMULA BOX ((CH3)3C(CH2)2COOH) -->
+        <div id="qBoxCondensed" class="q-ans-box">
+          <div id="qsCondWrongStack" class="qs-wrong-stack"></div>
+          <input id="qCondInput" class="formula-input qs-big-inp" type="text" placeholder="e.g. (CH3)3C(CH2)2COOH or CH3(CH2)4CH3" />
+          <div class="chem-kbd qs-kbd-always" data-target="qCondInput">
+            <button type="button" class="kbd-btn" data-ins="-">–</button>
+            <button type="button" class="kbd-btn dbl" data-ins="=">=</button>
+            <button type="button" class="kbd-btn trp" data-ins="≡">≡</button>
+            <button type="button" class="kbd-btn" data-ins="()">( )</button>
+            <button type="button" class="kbd-btn" data-ins="(CH3)">(CH₃)</button>
+            <button type="button" class="kbd-btn" data-ins="(CH2)">(CH₂)</button>
+            <button type="button" class="kbd-btn" data-ins="CH3">CH₃</button>
+            <button type="button" class="kbd-btn" data-ins="CH2">CH₂</button>
+            <button type="button" class="kbd-btn" data-ins="CH">CH</button>
+            <button type="button" class="kbd-btn" data-ins="OH">OH</button>
+            <button type="button" class="kbd-btn" data-ins="COOH">COOH</button>
+          </div>
+          <div class="hint-text" style="font-size:11px;">Tip: Use brackets for branches &amp; repeats like <code>(CH3)3C(CH2)2COOH</code> or <code>CH3(CH2)4CH3</code> (type <code>===</code> for ≡)</div>
+        </div>
+
+        <!-- 3. BLACK HEXAGONAL DOT-GRID SKELETAL PAD -->
+        <div id="qBoxHex" class="q-ans-box">
+          <div class="hex-pad-wrap">
+            <svg id="qHexSvg" viewBox="0 0 680 300" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
+          <div class="hex-toolbar">
+            <div id="qHexTools" class="stamp-group">
+              <button class="btn xs active" data-htool="BOND">✏️ Bond (C)</button>
+              <button class="btn xs" data-htool="N">N</button>
+              <button class="btn xs" data-htool="O">O</button>
+              <button class="btn xs" data-htool="Br">Br</button>
+              <button class="btn xs" data-htool="Cl">Cl</button>
+              <button class="btn xs" data-htool="F">F</button>
+              <button class="btn xs" data-htool="S">S</button>
+              <button class="btn xs danger" data-htool="ERASE">⌫</button>
+            </div>
+            <div class="stamp-group">
+              <input id="qHexSearchEl" class="formula-input" type="text" maxlength="3" style="width:74px;padding:3px 6px;font-size:11.5px;" placeholder="Other: I, P" />
+              <button id="qHexSearchBtn" class="btn primary xs">Use</button>
+              <button id="qHexUndoBtn" class="btn xs">↶</button>
+              <button id="qHexClearBtn" class="btn xs danger">Clear</button>
+            </div>
+          </div>
+          <div id="qHexActiveLbl" class="hint-text" style="font-size:11px;">Drag dot→dot for single, double, or triple bonds</div>
+        </div>
+
+        <!-- 4. LEWIS GROUP GRID -->
+        <div id="qBoxLewis" class="q-ans-box">
+          <div class="lew-pad-wrap">
+            <svg id="qLewSvg" viewBox="0 0 680 290" preserveAspectRatio="xMidYMid meet"></svg>
+            <div id="qLewInline" class="lew-inline">
+              <input id="qLewInput" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="CH3, H3C, OH" />
+              <button id="qLewOkBtn" class="btn primary xs">✓</button>
+            </div>
+          </div>
+          <div class="hex-toolbar">
+            <div id="qLewTools" class="stamp-group">
+              <button class="btn xs active" data-ltool="TYPE">✏️ Type Group</button>
+              <button class="btn xs" data-ltool="H3C">H₃C</button>
+              <button class="btn xs" data-ltool="CH3">CH₃</button>
+              <button class="btn xs" data-ltool="CH2">CH₂</button>
+              <button class="btn xs" data-ltool="CH">CH</button>
+              <button class="btn xs" data-ltool="C">C</button>
+              <button class="btn xs" data-ltool="OH">OH</button>
+              <button class="btn xs" data-ltool="COOH">COOH</button>
+              <button class="btn xs" data-ltool="O">O</button>
+              <button class="btn xs" data-ltool="NH2">NH₂</button>
+              <button class="btn xs" data-ltool="Cl">Cl</button>
+              <button class="btn xs danger" data-ltool="ERASE">⌫</button>
+            </div>
+            <div class="stamp-group">
+              <button id="qLewUndoBtn" class="btn xs">↶</button>
+              <button id="qLewClearBtn" class="btn xs danger">Clear</button>
+            </div>
+          </div>
+          <div class="hint-text" style="font-size:11px;">Tap any dot to type/stamp a group • Drag box→box to add single/double/triple bond</div>
+        </div>
+
+        <!-- 5. CHOICE QUESTIONS -->
+        <div id="qBoxChoices" class="q-ans-box">
+          <div id="qChoicesGrid" class="qs-choices cols-4"></div>
+        </div>
+
+        <!-- FOOTER: Check Answer + ↺ Retry (Left) • Feedback (Center) • 💡 Hint + Locked Next Question (Right) -->
+        <div class="qs-footer">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="qsCheckBtn" class="btn primary">✓ Check Answer <span class="th-lbl">ตรวจ</span></button>
+            <button id="qsRetryBtn" class="btn purple" style="display:none;" title="Go back and try this same question again">↺ Retry <span class="th-lbl">ลองข้อเดิม</span></button>
+          </div>
+          <div id="qsFeedback" class="qs-feedback"></div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="qsHintBtn" class="btn amber">💡 Hint <span class="th-lbl">ใบ้</span></button>
+            <button id="qsNextBtn" class="btn emerald qs-next-locked" disabled>Next Question → <span class="th-lbl">ข้อถัดไป</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CENTER-SCREEN CONFIRMATION BANNER -->
+      <div id="qsConfirmOverlay" class="qs-confirm-overlay" role="dialog" aria-modal="true">
+        <div class="qs-confirm-banner">
+          <div id="qsConfirmTitle" class="qs-confirm-title">Confirm Action</div>
+          <div id="qsConfirmDesc" class="qs-confirm-desc">Are you sure?</div>
+          <div class="qs-confirm-actions">
+            <button id="qsConfirmCancelBtn" class="btn">Cancel <span class="th-lbl">ยกเลิก</span></button>
+            <button id="qsConfirmOkBtn" class="btn amber">Confirm <span class="th-lbl">ยืนยัน</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- QUIZ TUTORIAL MODAL -->
+      <div id="qsTutorialModal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="modal-card" style="width:min(580px,100%);">
+          <div class="card-header">
+            <span class="card-title" style="font-size:13.5px;">❓ Quiz Tutorial <span class="th-lbl">คู่มือวิธีตอบคำถาม</span></span>
+            <button id="qsTutCloseBtn" class="btn xs">✕ Close</button>
+          </div>
+          <div class="qs-tut-list">
+            <div class="qs-tut-item">
+              <h4>🏷️ 1. Naming &amp; Formula <span class="th-lbl">การเรียกชื่อและสูตรโมเลกุล</span></h4>
+              <p>Type the <b>IUPAC name</b> (e.g. <code>Ethanoic acid</code>) or <b>Molecular Formula</b> (e.g. <code>C2H6O</code>). Up to 3 wrong guesses stack above the box — if you’re within 3 letters, tap <b>Yes</b> on the right to autofill the suggested spelling!</p>
+            </div>
+            <div class="qs-tut-item">
+              <h4>( ) 2. Bracket / Condensed Form <span class="th-lbl">สูตรโครงสร้างแบบย่อ (มีวงเล็บ)</span></h4>
+              <p>Write repeating chains &amp; branches using brackets — e.g. <code>(CH3)3C(CH2)2COOH</code>, <code>CH3(CH2)4CH3</code>, or <code>(CH3)2CHOH</code>. Tap the keypad buttons for <code>=</code>, <code>≡</code>, <code>( )</code>, <code>CH₃</code>, or <code>COOH</code>. Any structurally equivalent condensed formula is accepted!</p>
+            </div>
+            <div class="qs-tut-item">
+              <h4>✏️ 3. Skeletal Drawing <span class="th-lbl">สูตรโครงสร้างแบบเส้นและมุม</span></h4>
+              <p>Drag dot→dot on the black hex pad for single, double, or triple bonds. Tap <code>N</code>, <code>O</code>, <code>Br</code>, <code>Cl</code> (or search any element like <code>I</code>, <code>P</code>) and tap a dot to stamp it. End carbons &amp; C–H hydrogens are hidden automatically!</p>
+            </div>
+            <div class="qs-tut-item">
+              <h4>🧪 4. Lewis Group Grid <span class="th-lbl">สูตรโครงสร้างแบบเส้นพันธะ</span></h4>
+              <p>Tap any blue dot to type or stamp groups (<code>CH3</code>, <code>H3C</code>, <code>CH2</code>, <code>OH</code>, <code>COOH</code>) and drag box→box to bond them.</p>
+            </div>
+            <div class="qs-tut-item">
+              <h4>☑️ 5. Choices &amp; Controls <span class="th-lbl">ตัวเลือกและปุ่มควบคุม</span></h4>
+              <p>Tap a choice card and press <b>✓ Check Answer</b>. Use <b>💡 Hint</b> (left of Next Question), <b>↺ Retry</b> (to try the same question again or pass to a friend), <b>👁️ Reveal</b> (top-left), or <b>⏭️ Skip</b> (top-right).</p>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button id="qsTutGotItBtn" class="btn primary sm">Got It — Back to Quiz!</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- SAVE LIBRARY MODAL -->
+  <div id="libraryModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-header">
+        <span class="card-title" style="font-size:13px;">📂 My Saved Molecules <span class="th-lbl">คลังสารที่บันทึก</span></span>
+        <button id="closeLibBtn" class="btn xs">✕ Close</button>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <input id="saveTitleInput" class="formula-input name-inp" type="text" placeholder="Name for current molecule…" />
+        <button id="saveCurrentBtn" class="btn emerald sm">💾 Save</button>
+      </div>
+      <div class="lib-list" id="libList"></div>
+      <div style="display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--border);padding-top:8px;">
+        <span class="hint-text">Export / Import JSON:</span>
+        <textarea id="libJsonArea" class="json-area" placeholder="Export or paste JSON here…"></textarea>
+        <div style="display:flex;gap:6px;justify-content:flex-end;">
+          <button id="exportJsonBtn" class="btn xs">📋 Export</button>
+          <button id="importJsonBtn" class="btn primary xs">📥 Import</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHEMDEX COMPENDIUM MODAL -->
+  <div id="chemDexModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:min(700px,100%);">
+      <div class="card-header">
+        <span class="card-title" style="font-size:13.5px;">📖 ChemDex Compendium <span class="th-lbl">สารานุกรมสารอินทรีย์</span> <span id="dexCountBadge" class="engine-pill">0 / 0</span></span>
+        <button id="closeDexBtn" class="btn xs">✕ Close</button>
+      </div>
+      <input id="dexSearchInp" class="formula-input name-inp" type="text" placeholder="Search compounds, plastics, fuels, or uses…" />
+      <div id="dexGrid" class="dex-grid"></div>
+    </div>
+  </div>
+
+  <!-- ACCOUNT, GUEST MODE & MULTI-DEVICE SYNC MODAL -->
+  <div id="accountModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-header">
+        <span class="card-title" style="font-size:13.5px;">👤 Account &amp; Multi-Device Sync <span class="th-lbl">บัญชีผู้ใช้</span></span>
+        <button id="closeAccBtn" class="btn xs">✕ Close</button>
+      </div>
+      <div id="accStatusBox" class="acc-status-box"></div>
+      <div class="acc-form">
+        <input id="accUserInp" class="formula-input name-inp" type="text" placeholder="Username (e.g. shin_chem)" />
+        <input id="accPinInp" class="formula-input" type="password" placeholder="Password or 4+ digit PIN" />
+        <input id="accEmailInp" class="formula-input name-inp" type="email" placeholder="Email (optional, for cloud sync)" />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="accRegBtn" class="btn emerald sm">✨ Create Account</button>
+          <button id="accSignInBtn" class="btn primary sm">🔑 Sign In</button>
+          <button id="accGuestBtn" class="btn sm">📱 Guest Mode</button>
+        </div>
+        <div id="accMsg" class="hint-text" style="font-weight:700;"></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--border);padding-top:9px;">
+        <span class="hint-text" style="font-weight:700;">🔄 Instant Multi-Device Sync Code (works even offline!):</span>
+        <textarea id="accSyncArea" class="json-area" placeholder="Tap Copy Sync Code on Device 1, paste on Device 2 &amp; tap Import…"></textarea>
+        <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">
+          <button id="accExportCodeBtn" class="btn xs">📋 Copy Sync Code</button>
+          <button id="accImportCodeBtn" class="btn primary xs">📥 Import &amp; Merge</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN 3D MODAL -->
+  <div id="modal3d" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal3d-card">
+      <div class="card-header">
+        <span id="modal3dTitle" class="card-title" style="font-size:13px;">🧊 3D Viewer</span>
+        <button id="close3dModalBtn" class="btn xs">✕ Close</button>
+      </div>
+      <div class="modal3d-stage"><canvas id="modal3dCanvas"></canvas></div>
+      <div class="tool-row">
+        <span class="hint-text">1-finger rotate • 2-finger pinch zoom</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button class="btn xs" id="mStyle3dBtn">Ball-Stick</button>
+          <button class="btn xs active" id="mSpin3dBtn">↻ Spin</button>
+          <button class="btn xs active" id="mLabels3dBtn">Abc</button>
+          <button class="btn xs amber" id="mPolarity3dBtn">🌡️ δ±</button>
+          <button class="btn xs purple" id="mMirror3dBtn">🪞 Mirror</button>
+          <button class="btn xs" id="mZoomOut3dBtn">−</button>
+          <button class="btn xs" id="mZoomIn3dBtn">+</button>
+          <button class="btn xs" id="mReset3dBtn">↺ Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODULAR SCRIPTS (Load Order Matters!) -->
+  <script src="storage_sync.js"></script>
+  <script src="compounds.js"></script>
+  <script src="svg_renderer.js"></script>
+  <script src="puzzles.js"></script>
+  <script src="nomenclature.js"></script>
+  <script src="builder_engine.js"></script>
+  <script src="viewer_3d.js"></script>
+  <script src="reactions_data.js"></script>
+  <script src="react_mode.js"></script>
+  <script src="quiz_data.js"></script>
+  <script src="quiz_pads.js"></script>
+  <script src="quiz_mode.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
