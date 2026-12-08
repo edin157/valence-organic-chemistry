@@ -405,4 +405,136 @@ body.paper-theme .dex-daily { color: #047857; }
 .alch-blk-head { display: flex; align-items: center; gap: 5px; }
 .alch-blk-icon { font-size: 15px; line-height: 1; flex-shrink: 0; }
 .alch-slot-icon { font-size: 22px; line-height: 1; margin-bottom: 1px; }
+/* ===== Tutorial & Hint Pointing Hand Overlay ===== */
+.tut-hand-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease;
+}
 
+.tut-hand-layer.active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.tut-hand-svg {
+  position: absolute;
+  inset: 0;
+}
+
+.tut-hand-trail {
+  stroke: #34d399;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 8 7;
+  opacity: 0.78;
+  animation: tutTrailFlow 1.2s linear infinite;
+}
+
+body.paper-theme .tut-hand-trail {
+  stroke: #047857;
+}
+
+.tut-hand-ring {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  margin-top: -20px;
+  border-radius: 50%;
+  border: 2.5px solid #34d399;
+  opacity: 0;
+}
+
+.tut-hand-layer.active .tut-hand-ring-start {
+  animation: tutStartPulse 2.1s ease-out infinite;
+}
+
+.tut-hand-layer.active .tut-hand-ring-end {
+  border-color: #38bdf8;
+  animation: tutEndPulse 2.1s ease-out infinite;
+}
+
+.tut-hand-cursor {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin-left: -21px;
+  margin-top: -7px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
+  will-change: transform, opacity;
+}
+
+.tut-hand-layer.active .tut-hand-cursor {
+  animation: tutHandGlide 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.tut-hand-label {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  color: #ecfdf5;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+body.paper-theme .tut-hand-label {
+  color: #065f46;
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(4, 120, 87, 0.45);
+}
+
+@keyframes tutHandGlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(1.06);
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.88);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(var(--tut-dx, 0px), var(--tut-dy, 0px), 0) scale(0.88);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(var(--tut-dx, 0px), var(--tut-dy, 0px), 0) scale(1.04);
+  }
+  96%, 100% {
+    opacity: 0;
+    transform: translate3d(var(--tut-dx, 0px), var(--tut-dy, 0px), 0) scale(1.04);
+  }
+}
+
+@keyframes tutStartPulse {
+  0%, 14% { opacity: 0; transform: scale(0.65); }
+  22%     { opacity: 0.9; transform: scale(0.95); }
+  45%     { opacity: 0; transform: scale(1.55); }
+  100%    { opacity: 0; }
+}
+
+@keyframes tutEndPulse {
+  0%, 66% { opacity: 0; transform: scale(0.65); }
+  74%     { opacity: 0.95; transform: scale(1); }
+  94%     { opacity: 0; transform: scale(1.6); }
+  100%    { opacity: 0; }
+}
+
+@keyframes tutTrailFlow {
+  to { stroke-dashoffset: -30; }
+}

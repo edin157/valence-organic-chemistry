@@ -1,6 +1,8 @@
 /**
- * app.js v4.3 — Slim Valence Hashi 6-Mode PWA Orchestrator
- * New in v4.3:
+ * app.js v4.4 — Slim Valence Organic Chemistry 6-Mode PWA Orchestrator
+ * New in v4.4:
+ *  - Self-contained moving pointing-hand guide on first visit (Demo 1: H → C)
+ *  - After Demo 1, pointing-hand animation reveals only when tapping 💡 Hint
  *  - Daily-life icon & usage card inside Sidebar (#dailyLifeCard)
  *  - Daily-life icons in Builder Examples dropdown & ChemDex Compendium cards
  * Delegates:
@@ -119,6 +121,239 @@
 
   if (window.Chem3D) { window.Chem3D.attach(viewer3dCanvas); window.Chem3D.attach(modal3dCanvas); }
 
+  /* --- MOVING POINTING-HAND GUIDE (FIRST DEMO AUTO + ON-DEMAND HINT) --- */
+  const FIRST_DEMO_GUIDE_KEY = 'valence_first_demo_guided_v1';
+  const tutHand = {
+    layer: null, trail: null, startRing: null, endRing: null, cursor: null, label: null,
+    active: false, kind: 'drag', // 'drag' | 'tap'
+    fromSpec: null, toSpec: null, labelText: '', isRemove: false, isFirstDemoGuide: false,
+    showTimer: null, retryTimer: null, autoHideTimer: null
+  };
+
+  function hasCompletedFirstDemo() {
+    try { return localStorage.getItem(FIRST_DEMO_GUIDE_KEY) === '1'; } catch (_) { return false; }
+  }
+  function markFirstDemoDone() {
+    tutHand.isFirstDemoGuide = false;
+    try { localStorage.setItem(FIRST_DEMO_GUIDE_KEY, '1'); } catch (_) {}
+  }
+
+  function ensureTutHandLayer() {
+    if (!document.getElementById('valenceTutHandCSS')) {
+      const style = document.createElement('style');
+      style.id = 'valenceTutHandCSS';
+      style.textContent = `
+        .tut-hand-layer { position:fixed; inset:0; pointer-events:none; z-index:9999; opacity:0; visibility:hidden; transition:opacity .2s ease; }
+        .tut-hand-layer.active { opacity:1; visibility:visible; }
+        .tut-hand-svg { position:absolute; inset:0; width:100%; height:100%; }
+        .tut-hand-trail { stroke:#34d399; stroke-width:3.5; stroke-linecap:round; stroke-dasharray:8 7; opacity:.82; animation:tutTrailFlow 1.2s linear infinite; }
+        .tut-hand-layer.is-remove .tut-hand-trail { stroke:#f87171; }
+        body.paper-theme .tut-hand-trail { stroke:#047857; }
+        body.paper-theme .tut-hand-layer.is-remove .tut-hand-trail { stroke:#dc2626; }
+        .tut-hand-ring { position:absolute; width:42px; height:42px; margin-left:-21px; margin-top:-21px; border-radius:50%; border:2.5px solid #34d399; opacity:0; }
+        .tut-hand-layer.is-remove .tut-hand-ring { border-color:#f87171; }
+        .tut-hand-layer.active .tut-hand-ring-start { animation:tutStartPulse 2.1s ease-out infinite; }
+        .tut-hand-layer.active .tut-hand-ring-end { border-color:#38bdf8; animation:tutEndPulse 2.1s ease-out infinite; }
+        .tut-hand-layer.is-tap .tut-hand-svg, .tut-hand-layer.is-tap .tut-hand-ring-end { display:none; }
+        .tut-hand-layer.is-tap.active .tut-hand-ring-start { animation:tutTapPulse 1.3s ease-out infinite; }
+        .tut-hand-cursor { position:absolute; width:44px; height:44px; margin-left:-20px; margin-top:-6px; filter:drop-shadow(0 4px 10px rgba(0,0,0,.45)); will-change:transform,opacity; }
+        .tut-hand-layer.active .tut-hand-cursor { animation:tutHandGlide 2.1s cubic-bezier(.4,0,.2,1) infinite; }
+        .tut-hand-layer.is-tap.active .tut-hand-cursor { animation:tutHandTap 1.3s ease-in-out infinite; }
+        .tut-hand-label { position:absolute; transform:translateX(-50%); padding:5px 11px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.2px; white-space:nowrap; color:#ecfdf5; background:rgba(15,23,42,.92); border:1px solid rgba(52,211,153,.55); box-shadow:0 4px 14px rgba(0,0,0,.35); }
+        .tut-hand-layer.is-remove .tut-hand-label { color:#fee2e2; border-color:rgba(248,113,113,.6); }
+        body.paper-theme .tut-hand-label { color:#065f46; background:rgba(255,255,255,.96); border-color:rgba(4,120,87,.45); }
+        body.paper-theme .tut-hand-layer.is-remove .tut-hand-label { color:#b91c1c; border-color:rgba(220,38,38,.45); }
+        @keyframes tutHandGlide {
+          0%   { opacity:0; transform:translate3d(0,10px,0) scale(1.06); }
+          12%  { opacity:1; transform:translate3d(0,0,0) scale(1); }
+          22%  { opacity:1; transform:translate3d(0,0,0) scale(.86); }
+          70%  { opacity:1; transform:translate3d(var(--tut-dx,0px),var(--tut-dy,0px),0) scale(.86); }
+          82%  { opacity:1; transform:translate3d(var(--tut-dx,0px),var(--tut-dy,0px),0) scale(1.04); }
+          96%,100% { opacity:0; transform:translate3d(var(--tut-dx,0px),var(--tut-dy,0px),0) scale(1.04); }
+        }
+        @keyframes tutHandTap {
+          0%,100% { opacity:.95; transform:translate3d(0,8px,0) scale(1.05); }
+          45%     { opacity:1; transform:translate3d(0,0,0) scale(.86); }
+          65%     { opacity:1; transform:translate3d(0,4px,0) scale(1); }
+        }
+        @keyframes tutStartPulse { 0%,14%{opacity:0;transform:scale(.65);} 22%{opacity:.9;transform:scale(.95);} 45%{opacity:0;transform:scale(1.55);} 100%{opacity:0;} }
+        @keyframes tutEndPulse   { 0%,66%{opacity:0;transform:scale(.65);} 74%{opacity:.95;transform:scale(1);} 94%{opacity:0;transform:scale(1.6);} 100%{opacity:0;} }
+        @keyframes tutTapPulse   { 0%,35%{opacity:0;transform:scale(.6);} 45%{opacity:.95;transform:scale(.95);} 90%,100%{opacity:0;transform:scale(1.6);} }
+        @keyframes tutTrailFlow  { to { stroke-dashoffset:-30; } }
+      `;
+      document.head.appendChild(style);
+    }
+    if (tutHand.layer) return tutHand.layer;
+    const layer = document.createElement('div');
+    layer.id = 'valenceTutHandLayer';
+    layer.className = 'tut-hand-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.innerHTML = `
+      <svg class="tut-hand-svg"><line class="tut-hand-trail" x1="0" y1="0" x2="0" y2="0"></line></svg>
+      <div class="tut-hand-ring tut-hand-ring-start"></div>
+      <div class="tut-hand-ring tut-hand-ring-end"></div>
+      <div class="tut-hand-label"></div>
+      <div class="tut-hand-cursor">
+        <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
+          <path d="M18 6.5a3.5 3.5 0 0 1 7 0v13.2l1.8-.9a3.2 3.2 0 0 1 4.5 1.8l.4 1.1 1.6-.6a3.1 3.1 0 0 1 4.1 2.2l.4 1.5 1.1-.2a2.9 2.9 0 0 1 3.4 2.8v5.2c0 6.8-5.1 12.4-12.1 12.4h-4.6c-4.7 0-8.4-2.5-10.7-6.8l-5.7-9.8a3.2 3.2 0 0 1 5.4-3.4l3.4 4.3V6.5Z"
+                fill="#ffffff" stroke="#0f172a" stroke-width="2.6" stroke-linejoin="round"/>
+          <circle cx="21.5" cy="7" r="4.5" fill="#34d399" opacity="0.38"/>
+        </svg>
+      </div>
+    `;
+    document.body.appendChild(layer);
+    tutHand.layer = layer;
+    tutHand.trail = layer.querySelector('.tut-hand-trail');
+    tutHand.startRing = layer.querySelector('.tut-hand-ring-start');
+    tutHand.endRing = layer.querySelector('.tut-hand-ring-end');
+    tutHand.cursor = layer.querySelector('.tut-hand-cursor');
+    tutHand.label = layer.querySelector('.tut-hand-label');
+    window.addEventListener('resize', repositionTutHand);
+    window.addEventListener('scroll', repositionTutHand, true);
+    return layer;
+  }
+
+  function resolveTutSpec(spec) {
+    if (!spec) return null;
+    let r = spec.r, c = spec.c;
+    if (spec.nodeId !== undefined) {
+      const n = getNode(spec.nodeId);
+      if (!n) return null;
+      r = n.r; c = n.c;
+    }
+    if (r === undefined || c === undefined) return null;
+    const rect = boardSvg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const xy = cellToXY(r, c), pos = svgToStagePx(xy.x, xy.y);
+    return { x: rect.left + pos.px, y: rect.top + pos.py };
+  }
+
+  function repositionTutHand() {
+    if (!tutHand.active || !tutHand.layer) return;
+    if (state.mode === 'react' || state.mode === 'quiz') { hideTutHand(); return; }
+    const start = resolveTutSpec(tutHand.fromSpec);
+    if (!start) { hideTutHand(); return; }
+
+    tutHand.layer.classList.toggle('is-tap', tutHand.kind === 'tap');
+    tutHand.layer.classList.toggle('is-remove', !!tutHand.isRemove);
+    tutHand.startRing.style.left = `${start.x}px`;
+    tutHand.startRing.style.top = `${start.y}px`;
+    tutHand.cursor.style.left = `${start.x}px`;
+    tutHand.cursor.style.top = `${start.y}px`;
+
+    if (tutHand.kind === 'tap') {
+      tutHand.cursor.style.setProperty('--tut-dx', '0px');
+      tutHand.cursor.style.setProperty('--tut-dy', '0px');
+      tutHand.label.textContent = tutHand.labelText || 'Tap dot to add H';
+      tutHand.label.style.left = `${start.x}px`;
+      tutHand.label.style.top = `${Math.max(16, start.y - 44)}px`;
+      tutHand.label.style.display = tutHand.labelText ? 'block' : 'none';
+      return;
+    }
+
+    const end = resolveTutSpec(tutHand.toSpec);
+    if (!end) { hideTutHand(); return; }
+    tutHand.trail.setAttribute('x1', start.x);
+    tutHand.trail.setAttribute('y1', start.y);
+    tutHand.trail.setAttribute('x2', end.x);
+    tutHand.trail.setAttribute('y2', end.y);
+    tutHand.endRing.style.left = `${end.x}px`;
+    tutHand.endRing.style.top = `${end.y}px`;
+    tutHand.cursor.style.setProperty('--tut-dx', `${end.x - start.x}px`);
+    tutHand.cursor.style.setProperty('--tut-dy', `${end.y - start.y}px`);
+    if (tutHand.labelText) {
+      tutHand.label.textContent = tutHand.labelText;
+      tutHand.label.style.left = `${(start.x + end.x) / 2}px`;
+      tutHand.label.style.top = `${Math.max(16, Math.min(start.y, end.y) - 40)}px`;
+      tutHand.label.style.display = 'block';
+    } else {
+      tutHand.label.style.display = 'none';
+    }
+  }
+
+  function hideTutHand(keepRetry = false) {
+    clearTimeout(tutHand.showTimer);
+    clearTimeout(tutHand.autoHideTimer);
+    if (!keepRetry) clearTimeout(tutHand.retryTimer);
+    tutHand.active = false;
+    if (tutHand.layer) tutHand.layer.classList.remove('active');
+  }
+
+  function showTutHand(fromSpec, toSpec, opts = {}) {
+    hideTutHand();
+    ensureTutHandLayer();
+    tutHand.kind = opts.kind || 'drag';
+    tutHand.fromSpec = fromSpec;
+    tutHand.toSpec = toSpec;
+    tutHand.labelText = opts.label || '';
+    tutHand.isRemove = !!opts.isRemove;
+    tutHand.isFirstDemoGuide = !!opts.isFirstDemoGuide;
+
+    const delay = opts.delay ?? 120;
+    tutHand.showTimer = setTimeout(() => {
+      tutHand.active = true;
+      repositionTutHand();
+      if (!tutHand.active) return;
+      tutHand.layer.classList.remove('active');
+      void tutHand.layer.offsetWidth;
+      tutHand.layer.classList.add('active');
+      if (opts.duration > 0) {
+        tutHand.autoHideTimer = setTimeout(() => hideTutHand(), opts.duration);
+      }
+    }, delay);
+  }
+
+  function orientHCIds(aId, bId) {
+    const na = getNode(aId), nb = getNode(bId);
+    if (na && nb && nb.el === 'H' && na.el !== 'H') return [bId, aId];
+    return [aId, bId];
+  }
+
+  function findFirstDemoHCPair() {
+    if (state.mode !== 'demo' || state.demoIndex !== 0 || !DEMOS[0]) return null;
+    const sol = DEMOS[0].solution || [];
+    const missing = sol.filter(([a, b, o]) => ((state.edges.get(edgeKey(a, b)) || { order: 0 }).order) < o);
+    if (!missing.length) return null;
+    const hc = missing.find(([a, b]) => {
+      const na = getNode(a), nb = getNode(b);
+      return na && nb && ((na.el === 'H' && nb.el === 'C') || (na.el === 'C' && nb.el === 'H'));
+    });
+    const [a, b] = hc || missing[0];
+    const [fromId, toId] = orientHCIds(a, b);
+    const nf = getNode(fromId), nt = getNode(toId);
+    return (nf && nt) ? { fromId, toId, fromEl: nf.el, toEl: nt.el } : null;
+  }
+
+  function maybeStartFirstDemoGuide(delay = 280) {
+    if (state.mode !== 'demo' || state.demoIndex !== 0 || hasCompletedFirstDemo()) return;
+    if (state.edges.size > 0) return;
+    const pair = findFirstDemoHCPair();
+    if (!pair) return;
+    showTutHand(
+      { nodeId: pair.fromId },
+      { nodeId: pair.toId },
+      { label: `Drag ${pair.fromEl} → ${pair.toEl} to bond`, delay, isFirstDemoGuide: true }
+    );
+  }
+
+  function pauseTutHandForInteraction() {
+    const wasFirstGuide = tutHand.isFirstDemoGuide && !hasCompletedFirstDemo();
+    hideTutHand();
+    if (wasFirstGuide && state.mode === 'demo' && state.demoIndex === 0 && state.edges.size === 0) {
+      tutHand.retryTimer = setTimeout(() => {
+        if (state.mode === 'demo' && state.demoIndex === 0 && !hasCompletedFirstDemo() && state.edges.size === 0 && !state.drag) {
+          maybeStartFirstDemoGuide(0);
+        }
+      }, 2400);
+    }
+  }
+
+  // Helpful console utility for testing first-visit behavior without clearing your save
+  window.resetValenceTutorial = () => {
+    try { localStorage.removeItem(FIRST_DEMO_GUIDE_KEY); } catch (_) {}
+    loadDemo(0);
+  };
+
   let toastTimer = null;
   function showToast(msg, kind = '') {
     boardToast.textContent = msg; boardToast.className = 'show' + (kind ? ' ' + kind : '');
@@ -163,7 +398,7 @@
 
   const SVG_W = 760, SVG_H = 520;
   function getViewBox() { const vw = SVG_W / state.zoom, vh = SVG_H / state.zoom; return { vx:(SVG_W - vw)/2 + state.panX, vy:(SVG_H - vh)/2 + state.panY, vw, vh }; }
-  function applyZoomViewBox() { const { vx, vy, vw, vh } = getViewBox(); boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`); zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`; }
+  function applyZoomViewBox() { const { vx, vy, vw, vh } = getViewBox(); boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`); zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`; repositionTutHand(); }
   function resetZoom() { state.zoom = 1; state.panX = 0; state.panY = 0; applyZoomViewBox(); }
   function getLayout() { const step = Math.min(state.cols > 1 ? (SVG_W - 104) / (state.cols - 1) : SVG_W, state.rows > 1 ? (SVG_H - 88) / (state.rows - 1) : SVG_H, 96); return { step, ox:(SVG_W - step*(state.cols-1))/2, oy:(SVG_H - step*(state.rows-1))/2, nodeR:Math.max(12, Math.min(25, step*0.31)) }; }
   function cellToXY(r, c) { const { step, ox, oy } = getLayout(); return { x:ox + c*step, y:oy + r*step }; }
@@ -278,22 +513,73 @@
     renderAll(); showToast(`${state.resData.label} — ${state.resIdx + 1}/${state.resData.states.length}`, 'success');
   }
 
-  function clearHint() { if (state.hintPair && state.hintPair.timer) clearTimeout(state.hintPair.timer); state.hintPair = null; }
+  function clearHint() {
+    if (state.hintPair && state.hintPair.timer) clearTimeout(state.hintPair.timer);
+    state.hintPair = null;
+    hideTutHand();
+  }
+
+  function findOpenCellNear(atom) {
+    const D8 = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+    for (const st of [1, 2]) {
+      for (const [dr, dc] of D8) {
+        const nr = atom.r + dr * st, nc = atom.c + dc * st;
+        if (nr < 0 || nr >= state.rows || nc < 0 || nc >= state.cols || getNodeAtCell(nr, nc) || onInteriorEdge(nr, nc)) continue;
+        const cand = { id: -999, r: nr, c: nc, el: 'H', valence: 1, charge: 0 };
+        if (isClear(atom, cand) && !wouldCross(atom, cand)) return { r: nr, c: nc };
+      }
+    }
+    return null;
+  }
+
   function triggerSmartHint() {
     clearHint(); let sol = null;
     if (state.mode === 'demo' && DEMOS[state.demoIndex]) sol = DEMOS[state.demoIndex].solution;
     else if (state.mode === 'unlimited') sol = state.unlimitedSolution;
     else if (state.mode === 'builder' && state.builderSubmode === 'play' && state.builderSavedEdges) sol = [...state.builderSavedEdges.values()].filter(e=>e.order>0).map(e=>[e.a,e.b,e.order]);
     else if (state.mode === 'manualh') {
-      for (const [a,b,o] of state.manualHHeavySol) if (((state.edges.get(edgeKey(a,b))||{order:0}).order) < o) { state.hintPair={a,b,timer:setTimeout(()=>{state.hintPair=null;renderBoard();},3500)}; showToast(`💡 Bond ${getNode(a).el}–${getNode(b).el} (order ${o})`,'success'); renderBoard(); return; }
+      for (const [a,b,o] of state.manualHHeavySol) {
+        if (((state.edges.get(edgeKey(a,b))||{order:0}).order) < o) {
+          const [fromId, toId] = orientHCIds(a, b);
+          const nf = getNode(fromId), nt = getNode(toId);
+          state.hintPair={a:fromId,b:toId,timer:setTimeout(()=>{state.hintPair=null;hideTutHand();renderBoard();},4200)};
+          showToast(`💡 Bond ${nf.el}–${nt.el} (order ${o})`,'success');
+          renderBoard();
+          showTutHand({ nodeId: fromId }, { nodeId: toId }, { label: `Drag ${nf.el} → ${nt.el}`, delay: 40, duration: 4200 });
+          return;
+        }
+      }
       const nh = state.nodes.find(n=>n.el!=='H'&&(n.valence-usedValence(n.id))>0);
+      if (nh) {
+        const openCell = findOpenCellNear(nh);
+        if (openCell) showTutHand(openCell, null, { kind: 'tap', label: `Tap dot to place H`, delay: 40, duration: 3800 });
+      }
       return showToast(nh ? `💡 ${nh.el} needs ${nh.valence-usedValence(nh.id)} more H!` : 'Already satisfied!', 'success');
     }
     if (sol) {
       const sm = new Map(sol.map(([a,b,o])=>[edgeKey(a,b),o]));
-      for (const [k,e] of state.edges.entries()) if (e.order>(sm.get(k)||0)) { state.hintPair={a:e.a,b:e.b,isRemove:true,timer:setTimeout(()=>{state.hintPair=null;renderBoard();},3500)}; showToast(`💡 Reduce bond between ${getNode(e.a).el} and ${getNode(e.b).el}`,'danger'); renderBoard(); return; }
+      for (const [k,e] of state.edges.entries()) {
+        if (e.order>(sm.get(k)||0)) {
+          const [fromId, toId] = orientHCIds(e.a, e.b);
+          const nf = getNode(fromId), nt = getNode(toId);
+          state.hintPair={a:fromId,b:toId,isRemove:true,timer:setTimeout(()=>{state.hintPair=null;hideTutHand();renderBoard();},4200)};
+          showToast(`💡 Reduce bond between ${nf.el} and ${nt.el}`,'danger');
+          renderBoard();
+          showTutHand({ nodeId: fromId }, { nodeId: toId }, { label: `Reduce ${nf.el}–${nt.el}`, isRemove: true, delay: 40, duration: 4200 });
+          return;
+        }
+      }
       const miss = sol.filter(([a,b,o])=>((state.edges.get(edgeKey(a,b))||{order:0}).order)<o);
-      if (miss.length) { const [a,b,o]=miss[0]; state.hintPair={a,b,timer:setTimeout(()=>{state.hintPair=null;renderBoard();},3500)}; showToast(`💡 Slide ${getNode(a).el} → ${getNode(b).el} (order ${o})`,'success'); renderBoard(); return; }
+      if (miss.length) {
+        const [a,b,o] = miss[0];
+        const [fromId, toId] = orientHCIds(a, b);
+        const nf = getNode(fromId), nt = getNode(toId);
+        state.hintPair={a:fromId,b:toId,timer:setTimeout(()=>{state.hintPair=null;hideTutHand();renderBoard();},4200)};
+        showToast(`💡 Slide ${nf.el} → ${nt.el} (order ${o})`,'success');
+        renderBoard();
+        showTutHand({ nodeId: fromId }, { nodeId: toId }, { label: `Drag ${nf.el} → ${nt.el}`, delay: 40, duration: 4200 });
+        return;
+      }
       showToast('Already complete!', 'success');
     }
   }
@@ -308,7 +594,7 @@
     if (!opts.clearBonds) for (const [a,b,o] of layout.edges) state.edges.set(edgeKey(a,b), { a:Math.min(a,b), b:Math.max(a,b), order:o, fixed:false });
     state.nextNodeId = Math.max(200, state.nodes.length + 50);
     state.builderSkeletalTab = 'auto'; state.traceUnderlayActive = false; state.selectedAtomId = null; state.resFP = ''; state.resHybrid = false;
-    closeAtomPopover(); cancelMoveMode(); resetZoom(); renderAll();
+    closeAtomPopover(); cancelMoveMode(); clearHint(); resetZoom(); renderAll();
     const info = analyzeGraph(), nm = computeCommonName(info);
     molFormulaInput.value = computeMolFormula(info.nodes); condFormulaInput.value = computeCondensed(info); commonNameInput.value = nm;
     if (window.ChemStorage && info.connected && info.allSatisfied) window.ChemStorage.recordDiscovery(nm.replace(/\s*\([^)]*\)$/, ''));
@@ -333,6 +619,7 @@
   function closeAtomPopover() { atomPopover.classList.remove('show', 'below'); state.popoverAtomId = null; }
   function cancelMoveMode() { state.movingAtomId = null; moveHintPill.classList.remove('show'); }
   function openAtomPopover(node) {
+    hideTutHand();
     state.popoverAtomId = node.id; state.selectedAtomId = node.id;
     const p = cellToXY(node.r, node.c), pos = svgToStagePx(p.x, p.y);
     atomPopover.style.left = `${Math.max(106, Math.min(pos.w - 106, pos.px))}px`; atomPopover.style.top = `${pos.py}px`;
@@ -372,7 +659,7 @@
   function resetEdges(keepF = true) { if (!keepF) { state.edges.clear(); return; } for (const [k,e] of state.edges.entries()) if (!e.fixed) state.edges.delete(k); }
 
   function switchToMode(m) {
-    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode();
+    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint();
     if (window.ChemQuiz && window.ChemQuiz.stop) window.ChemQuiz.stop();
     state.mode = m;
     document.querySelectorAll('.mode-tabs [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
@@ -388,13 +675,24 @@
     if (!DEMOS.length) return;
     stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom();
     state.resFP = ''; state.resHybrid = false; state.demoIndex = ((idx % DEMOS.length) + DEMOS.length) % DEMOS.length;
+    if (state.demoIndex > 0) markFirstDemoDone();
     const d = DEMOS[state.demoIndex];
     state.rows = d.rows; state.cols = d.cols; state.nodes = d.nodes.map(n=>({charge:0,...n})); state.edges = new Map();
     state.selectedAtomId = null; state.solvedBannerDismissed = false; state.wasSolved = false; hideBanner(); renderAll();
+    if (state.demoIndex === 0 && !hasCompletedFirstDemo()) {
+      requestAnimationFrame(() => maybeStartFirstDemoGuide(260));
+    }
   }
-  function autoCompleteDemo() { stopAutoPlay(); pushUndo(); clearHint(); state.edges = new Map(); for (const [a,b,o] of DEMOS[state.demoIndex].solution) state.edges.set(edgeKey(a,b),{a:Math.min(a,b),b:Math.max(a,b),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
+  function autoCompleteDemo() {
+    stopAutoPlay(); pushUndo(); clearHint();
+    if (state.demoIndex === 0) markFirstDemoDone();
+    state.edges = new Map(); for (const [a,b,o] of DEMOS[state.demoIndex].solution) state.edges.set(edgeKey(a,b),{a:Math.min(a,b),b:Math.max(a,b),order:o,fixed:false});
+    state.solvedBannerDismissed=false; renderAll();
+  }
   function startAutoPlayDemo() {
-    stopAutoPlay(); const d = DEMOS[state.demoIndex]; loadDemo(state.demoIndex);
+    stopAutoPlay(); const d = DEMOS[state.demoIndex];
+    if (state.demoIndex === 0) markFirstDemoDone();
+    loadDemo(state.demoIndex);
     const steps = []; for (const [a,b,o] of d.solution) for (let k=0;k<o;k++) steps.push([a,b]);
     let i = 0;
     function next() {
@@ -451,6 +749,7 @@
   }
 
   function openInlineInputAt(r, c, editNode = null) {
+    hideTutHand();
     closeAtomPopover(); state.inlineTarget = editNode ? { r, c, editNodeId:editNode.id } : { r, c };
     const pos = svgToStagePx(cellToXY(r, c).x, cellToXY(r, c).y);
     inlineInputWrap.style.left = `${pos.px}px`; inlineInputWrap.style.top = `${pos.py}px`;
@@ -721,7 +1020,11 @@
     else { topSt.textContent = `${info.freeElectrons} free e⁻`; topSt.style.color = '#38bdf8'; }
 
     if (solved && !isEdit && state.mode !== 'react' && state.mode !== 'quiz') {
-      if (!state.wasSolved) { state.solvedBannerDismissed = false; if (window.ChemStorage) window.ChemStorage.recordDiscovery(autoName.replace(/\s*\([^)]*\)$/, '')); }
+      if (!state.wasSolved) {
+        if (state.mode === 'demo' && state.demoIndex === 0) { markFirstDemoDone(); hideTutHand(); }
+        state.solvedBannerDismissed = false;
+        if (window.ChemStorage) window.ChemStorage.recordDiscovery(autoName.replace(/\s*\([^)]*\)$/, ''));
+      }
       state.wasSolved = true;
       if (!state.solvedBannerDismissed) {
         bannerSub.textContent = `${meta && meta.icon ? meta.icon + ' ' : ''}${autoName} — ${autoMol}`;
@@ -822,6 +1125,7 @@
   const boardPtrs = new Map(); let pinchStartDist = 0, pinchStartZoom = 1, panLastMid = null;
   boardSvg.addEventListener('pointerdown', (ev) => {
     if (ev.button === 2) return;
+    pauseTutHandForInteraction();
     stopAutoPlay(); boardPtrs.set(ev.pointerId, { x:ev.clientX, y:ev.clientY });
     try { boardSvg.setPointerCapture(ev.pointerId); } catch (_) {}
     if (boardPtrs.size === 2) { state.drag = null; hideInlineInput(); closeAtomPopover(); const [p1, p2] = [...boardPtrs.values()]; pinchStartDist = Math.hypot(p2.x-p1.x,p2.y-p1.y)||1; pinchStartZoom = state.zoom; panLastMid = { x:(p1.x+p2.x)/2, y:(p1.y+p2.y)/2 }; return; }
@@ -884,13 +1188,13 @@
   toggleLangBtn.addEventListener('click', () => { const next = !document.body.classList.contains('show-th'); document.body.classList.toggle('show-th', next); toggleLangBtn.classList.toggle('active', next); if (window.ChemStorage) window.ChemStorage.setPref('bilingualTH', next); });
   installAppBtn.addEventListener('click', async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; installAppBtn.style.display = 'none'; });
 
-  $('openChemDexBtn').addEventListener('click', () => { renderChemDex(); chemDexModal.classList.add('show'); });
+  $('openChemDexBtn').addEventListener('click', () => { hideTutHand(); renderChemDex(); chemDexModal.classList.add('show'); });
   $('closeDexBtn').addEventListener('click', () => chemDexModal.classList.remove('show'));
   chemDexModal.addEventListener('click', (e) => { if (e.target === chemDexModal) chemDexModal.classList.remove('show'); });
   dexSearchInp.addEventListener('input', renderChemDex);
   dexGrid.addEventListener('click', (ev) => { const card = ev.target.closest('[data-dexidx]'); if (!card || !window.ChemBuilder) return; const it = (window.CUSTOM_COMPOUNDS || [])[Number(card.dataset.dexidx)]; if (!it) return; chemDexModal.classList.remove('show'); switchToMode('builder'); applyBuiltLayout(window.ChemBuilder.buildFromSpec(it.build), it.display || it.iupac); });
 
-  openAccountBtn.addEventListener('click', () => { accMsg.textContent = ''; renderAccountModal(); accountModal.classList.add('show'); });
+  openAccountBtn.addEventListener('click', () => { hideTutHand(); accMsg.textContent = ''; renderAccountModal(); accountModal.classList.add('show'); });
   $('closeAccBtn').addEventListener('click', () => accountModal.classList.remove('show'));
   accountModal.addEventListener('click', (e) => { if (e.target === accountModal) accountModal.classList.remove('show'); });
   $('accRegBtn').addEventListener('click', async () => { const res = await window.ChemStorage.registerAccount($('accUserInp').value, $('accPinInp').value, $('accEmailInp').value); accMsg.textContent = res.msg; accMsg.style.color = res.ok ? '#10b981' : '#ef4444'; syncAccountBadge(); });
@@ -930,7 +1234,7 @@
   ['reset3dBtn','mReset3dBtn'].forEach(id => $(id).addEventListener('click', () => window.Chem3D && window.Chem3D.resetCamera()));
   $('mZoomIn3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(1.18));
   $('mZoomOut3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(0.85));
-  $('expand3dBtn').addEventListener('click', () => { modal3d.classList.add('show'); setTimeout(() => syncViewerLayers(), 20); });
+  $('expand3dBtn').addEventListener('click', () => { hideTutHand(); modal3d.classList.add('show'); setTimeout(() => syncViewerLayers(), 20); });
   $('close3dModalBtn').addEventListener('click', () => modal3d.classList.remove('show'));
   modal3d.addEventListener('click', (e) => { if (e.target === modal3d) modal3d.classList.remove('show'); });
 
@@ -985,7 +1289,6 @@
   function renderLib() { const list=getLib(); saveTitleInput.value=computeCommonName(analyzeGraph()); libList.innerHTML = list.length ? list.map((it,i)=>`<div class="lib-item"><div class="lib-meta"><span class="lib-title">${it.title}</span><span class="lib-sub">${it.formula} • ${it.nodes.length} atoms</span></div><div style="display:flex;gap:4px;"><button class="btn primary xs" data-libload="${i}">Load</button><button class="btn xs danger" data-libdel="${i}">🗑️</button></div></div>`).join('') : `<div class="hint-text" style="padding:10px;text-align:center;">No saved molecules yet.</div>`; }
   $('closeLibBtn').addEventListener('click', () => libraryModal.classList.remove('show'));
   libraryModal.addEventListener('click', (e) => { if (e.target===libraryModal) libraryModal.classList.remove('show'); });
-  $('saveCurrentBtn').addEventListener('click', () => { if (!state.nodes.length) return showToast('Board empty','danger'); const l=[serBoard(saveTitleInput.value.trim()), ...getLib()]; setLib(l); renderLib(); showToast('Saved!','success'); });
   libList.addEventListener('click', (e) => { const ld=e.target.closest('[data-libload]'), dl=e.target.closest('[data-libdel]'), l=getLib().slice(); if (ld) loadSer(l[Number(ld.dataset.libload)]); else if (dl) { l.splice(Number(dl.dataset.libdel),1); setLib(l); renderLib(); } });
   $('exportJsonBtn').addEventListener('click', () => { const j=JSON.stringify(serBoard(saveTitleInput.value.trim())); libJsonArea.value=j; libJsonArea.select(); try { navigator.clipboard.writeText(j); showToast('Copied JSON!','success'); } catch (_) {} });
   $('importJsonBtn').addEventListener('click', () => { try { loadSer(JSON.parse(libJsonArea.value)); } catch (_) { showToast('Invalid JSON','danger'); } });
@@ -999,13 +1302,13 @@
     if (qb && window.ChemQuiz) { if (qb.dataset.qact==='newQ') window.ChemQuiz.start(); else if (qb.dataset.qact==='resetMastery') { window.ChemQuiz.resetMastery(); showToast('Mastery reset','success'); } return; }
     const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
     if (a==='demoPrev') loadDemo(state.demoIndex-1); else if (a==='demoNext') loadDemo(state.demoIndex+1); else if (a==='demoPlay') startAutoPlayDemo(); else if (a==='demoComplete') autoCompleteDemo();
-    else if (a==='newUnlimited') generateUnlimited(state.unlimitedSize); else if (a==='unlimitedComplete') { pushUndo(); state.edges=new Map(); for (const [x,y,o] of state.unlimitedSolution) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
-    else if (a==='manualHComplete') { pushUndo(); state.nodes=state.nodes.filter(n=>!n.userPlaced); state.edges=new Map(); for (const [x,y,o] of state.manualHHeavySol) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); autoFillHydrogensOnBoard(); }
+    else if (a==='newUnlimited') generateUnlimited(state.unlimitedSize); else if (a==='unlimitedComplete') { pushUndo(); clearHint(); state.edges=new Map(); for (const [x,y,o] of state.unlimitedSolution) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
+    else if (a==='manualHComplete') { pushUndo(); clearHint(); state.nodes=state.nodes.filter(n=>!n.userPlaced); state.edges=new Map(); for (const [x,y,o] of state.manualHHeavySol) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); autoFillHydrogensOnBoard(); }
     else if (a==='resetManualH') loadManualH(state.manualHIndex);
     else if (a==='builderEdit') setBuilderSubmode('edit'); else if (a==='builderPlay') setBuilderSubmode('play'); else if (a==='builderClear') loadEmptyBuilder();
-    else if (a==='openLib') { renderLib(); libraryModal.classList.add('show'); }
+    else if (a==='openLib') { hideTutHand(); renderLib(); libraryModal.classList.add('show'); }
     else if (a==='rowPlus') resizeGrid(1,0); else if (a==='rowMinus') resizeGrid(-1,0); else if (a==='colPlus') resizeGrid(0,1); else if (a==='colMinus') resizeGrid(0,-1);
-    else if (a==='hint') triggerSmartHint(); else if (a==='reset') { stopAutoPlay(); pushUndo(); clearHint(); resetEdges(true); state.solvedBannerDismissed=false; renderAll(); }
+    else if (a==='hint') triggerSmartHint(); else if (a==='reset') { stopAutoPlay(); pushUndo(); clearHint(); resetEdges(true); state.solvedBannerDismissed=false; renderAll(); if (state.mode==='demo' && state.demoIndex===0 && !hasCompletedFirstDemo()) maybeStartFirstDemoGuide(180); }
   });
 
   subbar.addEventListener('change', (ev) => {
