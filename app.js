@@ -1,6 +1,10 @@
 /**
- * app.js v4.4 — Slim Valence Organic Chemistry 6-Mode PWA Orchestrator
- * New in v4.4:
+ * app.js v4.5 — Slim Valence Organic Chemistry 6-Mode PWA Orchestrator
+ * New in v4.5:
+ *  - Framed "Mode / โหมด" display section with high-contrast borders
+ *  - Per-mode color themes (Demo=Emerald, Unlimited=Blue, ManualH=Rose,
+ *    Builder=Cyan, React=Purple, Quiz=Orange) in Dark & Paper themes
+ *  - Persistent ✓ checkmarks after completed Demo questions + progress pill
  *  - Self-contained moving pointing-hand guide on first visit (Demo 1: H → C)
  *  - After Demo 1, pointing-hand animation reveals only when tapping 💡 Hint
  *  - Daily-life icon & usage card inside Sidebar (#dailyLifeCard)
@@ -121,6 +125,292 @@
 
   if (window.Chem3D) { window.Chem3D.attach(viewer3dCanvas); window.Chem3D.attach(modal3dCanvas); }
 
+  /* --- COMPLETED DEMO CHECKMARKS (PERSISTENT) --- */
+  const COMPLETED_DEMOS_KEY = 'valence_completed_demos_v1';
+  const completedDemos = new Set();
+  (function loadCompletedDemos() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COMPLETED_DEMOS_KEY) || '[]');
+      if (Array.isArray(raw)) raw.forEach(i => { const n = Number(i); if (!Number.isNaN(n)) completedDemos.add(n); });
+    } catch (_) {}
+  })();
+
+  function isDemoCompleted(idx) { return completedDemos.has(idx); }
+  function markDemoCompleted(idx) {
+    if (idx < 0 || idx >= DEMOS.length || completedDemos.has(idx)) return false;
+    completedDemos.add(idx);
+    try { localStorage.setItem(COMPLETED_DEMOS_KEY, JSON.stringify([...completedDemos])); } catch (_) {}
+    return true;
+  }
+  function syncDemoCheckmarkUI() {
+    if (state.mode !== 'demo' || !DEMOS.length) return;
+    const sel = $('demoSelect');
+    if (sel) {
+      Array.from(sel.options).forEach((opt, i) => {
+        if (DEMOS[i]) opt.textContent = `${DEMOS[i].title}${isDemoCompleted(i) ? ' ✓' : ''}`;
+      });
+    }
+    const pill = $('demoProgressPill');
+    if (pill) {
+      pill.textContent = `✓ ${completedDemos.size}/${DEMOS.length}`;
+      pill.classList.toggle('all-done', completedDemos.size >= DEMOS.length && DEMOS.length > 0);
+    }
+    const d = DEMOS[state.demoIndex];
+    if (d && demoFocusTitle) {
+      demoFocusTitle.innerHTML = isDemoCompleted(state.demoIndex)
+        ? `${d.title} <span class="demo-done-badge">✓ Played</span>`
+        : d.title;
+    }
+  }
+
+  /* --- MODE TRAY, PER-MODE COLOR THEMES & HIGH-CONTRAST BORDERS --- */
+  function ensureModeThemeUI() {
+    if (!document.getElementById('valenceThemeContrastCSS')) {
+      const style = document.createElement('style');
+      style.id = 'valenceThemeContrastCSS';
+      style.textContent = `
+        /* 1. High-Contrast Borders (Dark & Paper) */
+        :root {
+          --border: rgba(148, 163, 184, 0.36);
+          --line: rgba(148, 163, 184, 0.36);
+          --ui-border: rgba(148, 163, 184, 0.38);
+          --ui-border-strong: rgba(203, 213, 225, 0.56);
+          --mode-accent: #10b981;
+          --mode-accent-strong: #059669;
+          --mode-soft: rgba(16, 185, 129, 0.16);
+          --mode-border: rgba(52, 211, 153, 0.72);
+          --mode-glow: rgba(16, 185, 129, 0.32);
+        }
+        body.paper-theme {
+          --border: rgba(15, 23, 42, 0.28);
+          --line: rgba(15, 23, 42, 0.28);
+          --ui-border: rgba(15, 23, 42, 0.28);
+          --ui-border-strong: rgba(15, 23, 42, 0.48);
+        }
+
+        /* 2. Per-Mode Color Theme Tokens */
+        body[data-mode="demo"] {
+          --mode-accent: #10b981; --mode-accent-strong: #047857;
+          --mode-soft: rgba(16, 185, 129, 0.16); --mode-border: rgba(52, 211, 153, 0.75); --mode-glow: rgba(16, 185, 129, 0.35);
+        }
+        body[data-mode="unlimited"] {
+          --mode-accent: #38bdf8; --mode-accent-strong: #0369a1;
+          --mode-soft: rgba(56, 189, 248, 0.16); --mode-border: rgba(56, 189, 248, 0.75); --mode-glow: rgba(14, 165, 233, 0.35);
+        }
+        body[data-mode="manualh"] {
+          --mode-accent: #f43f5e; --mode-accent-strong: #be123c;
+          --mode-soft: rgba(244, 63, 94, 0.16); --mode-border: rgba(251, 113, 133, 0.75); --mode-glow: rgba(244, 63, 94, 0.35);
+        }
+        body[data-mode="builder"] {
+          --mode-accent: #06b6d4; --mode-accent-strong: #0e7490;
+          --mode-soft: rgba(6, 182, 212, 0.16); --mode-border: rgba(34, 211, 238, 0.75); --mode-glow: rgba(6, 182, 212, 0.35);
+        }
+        body[data-mode="react"] {
+          --mode-accent: #a855f7; --mode-accent-strong: #7e22ce;
+          --mode-soft: rgba(168, 85, 247, 0.18); --mode-border: rgba(192, 132, 252, 0.78); --mode-glow: rgba(168, 85, 247, 0.38);
+        }
+        body[data-mode="quiz"] {
+          --mode-accent: #f97316; --mode-accent-strong: #c2410c;
+          --mode-soft: rgba(249, 115, 22, 0.18); --mode-border: rgba(251, 146, 60, 0.78); --mode-glow: rgba(249, 115, 22, 0.38);
+        }
+
+        /* 3. Framed Mode Display Section + Left "Mode / โหมด" Strip */
+        .mode-tabs {
+          display: inline-flex !important;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 5px !important;
+          padding: 4px 7px 4px 0 !important;
+          border-radius: 12px !important;
+          background: rgba(15, 23, 42, 0.92) !important;
+          border: 1.5px solid var(--mode-border) !important;
+          box-shadow: 0 2px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        body.paper-theme .mode-tabs {
+          background: #edf2f7 !important;
+          border: 1.5px solid var(--mode-accent-strong) !important;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12) !important;
+        }
+        .mode-tray-label {
+          display: inline-flex;
+          align-items: center;
+          align-self: stretch;
+          padding: 4px 10px;
+          margin-right: 2px;
+          border-radius: 10px 0 0 10px;
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.35px;
+          white-space: nowrap;
+          user-select: none;
+          color: var(--mode-accent);
+          background: var(--mode-soft);
+          border-right: 1.5px solid var(--mode-border);
+        }
+        body.paper-theme .mode-tray-label {
+          color: var(--mode-accent-strong);
+          border-right-color: rgba(15, 23, 42, 0.2);
+        }
+
+        /* Individual Mode Buttons — Distinct Color Identity Even When Inactive */
+        .mode-tabs [data-mode] {
+          position: relative;
+          border-width: 1.5px !important;
+          border-style: solid !important;
+          font-weight: 700 !important;
+          background: rgba(30, 41, 59, 0.92) !important;
+          color: #e2e8f0 !important;
+          transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+        }
+        body.paper-theme .mode-tabs [data-mode] {
+          background: #ffffff !important;
+          color: #1e293b !important;
+        }
+        .mode-tabs [data-mode]:hover { transform: translateY(-1px); }
+
+        .mode-tabs [data-mode="demo"]      { border-color: rgba(16, 185, 129, 0.58) !important; }
+        .mode-tabs [data-mode="unlimited"] { border-color: rgba(56, 189, 248, 0.58) !important; }
+        .mode-tabs [data-mode="manualh"]   { border-color: rgba(244, 63, 94, 0.58) !important; }
+        .mode-tabs [data-mode="builder"]   { border-color: rgba(6, 182, 212, 0.58) !important; }
+        .mode-tabs [data-mode="react"]     { border-color: rgba(168, 85, 247, 0.62) !important; }
+        .mode-tabs [data-mode="quiz"]      { border-color: rgba(249, 115, 22, 0.62) !important; }
+
+        .mode-tabs [data-mode="demo"]:hover      { background: rgba(16, 185, 129, 0.2) !important; }
+        .mode-tabs [data-mode="unlimited"]:hover { background: rgba(56, 189, 248, 0.2) !important; }
+        .mode-tabs [data-mode="manualh"]:hover   { background: rgba(244, 63, 94, 0.2) !important; }
+        .mode-tabs [data-mode="builder"]:hover   { background: rgba(6, 182, 212, 0.2) !important; }
+        .mode-tabs [data-mode="react"]:hover     { background: rgba(168, 85, 247, 0.22) !important; }
+        .mode-tabs [data-mode="quiz"]:hover      { background: rgba(249, 115, 22, 0.22) !important; }
+
+        .mode-tabs [data-mode].active {
+          color: #ffffff !important;
+          font-weight: 800 !important;
+          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+        }
+        .mode-tabs [data-mode="demo"].active {
+          background: linear-gradient(135deg, #10b981, #059669) !important;
+          border-color: #6ee7b7 !important;
+          box-shadow: 0 0 12px rgba(16, 185, 129, 0.45) !important;
+        }
+        .mode-tabs [data-mode="unlimited"].active {
+          background: linear-gradient(135deg, #0ea5e9, #0284c7) !important;
+          border-color: #7dd3fc !important;
+          box-shadow: 0 0 12px rgba(14, 165, 233, 0.45) !important;
+        }
+        .mode-tabs [data-mode="manualh"].active {
+          background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
+          border-color: #fda4af !important;
+          box-shadow: 0 0 12px rgba(244, 63, 94, 0.45) !important;
+        }
+        .mode-tabs [data-mode="builder"].active {
+          background: linear-gradient(135deg, #06b6d4, #0891b2) !important;
+          border-color: #67e8f9 !important;
+          box-shadow: 0 0 12px rgba(6, 182, 212, 0.45) !important;
+        }
+        .mode-tabs [data-mode="react"].active {
+          background: linear-gradient(135deg, #a855f7, #7e22ce) !important;
+          border-color: #d8b4fe !important;
+          box-shadow: 0 0 12px rgba(168, 85, 247, 0.5) !important;
+        }
+        .mode-tabs [data-mode="quiz"].active {
+          background: linear-gradient(135deg, #f97316, #ea580c) !important;
+          border-color: #fdba74 !important;
+          box-shadow: 0 0 12px rgba(249, 115, 22, 0.5) !important;
+        }
+
+        /* 4. Mode-Themed Subbar, Demo Focus Card & Progress Checkmarks */
+        #subbar {
+          border-top: 1.5px solid var(--ui-border) !important;
+          border-bottom: 2px solid var(--mode-border) !important;
+          box-shadow: inset 4px 0 0 var(--mode-accent);
+        }
+        #stampBar {
+          border-bottom: 1.5px solid var(--mode-border) !important;
+        }
+        #demoFocusCard {
+          border: 1.5px solid var(--mode-border) !important;
+          box-shadow: inset 3px 0 0 var(--mode-accent);
+        }
+        .demo-progress-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 3px 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 800;
+          color: #34d399;
+          background: rgba(16, 185, 129, 0.14);
+          border: 1.5px solid rgba(52, 211, 153, 0.55);
+          white-space: nowrap;
+        }
+        .demo-progress-pill.all-done {
+          color: #ecfdf5;
+          background: #059669;
+          border-color: #6ee7b7;
+        }
+        body.paper-theme .demo-progress-pill {
+          color: #047857;
+          background: rgba(16, 185, 129, 0.12);
+          border-color: rgba(4, 120, 87, 0.45);
+        }
+        .demo-done-badge {
+          display: inline-flex;
+          align-items: center;
+          margin-left: 6px;
+          padding: 1px 7px;
+          border-radius: 999px;
+          font-size: 10.5px;
+          font-weight: 800;
+          color: #34d399;
+          background: rgba(16, 185, 129, 0.16);
+          border: 1px solid rgba(52, 211, 153, 0.55);
+          vertical-align: middle;
+        }
+        body.paper-theme .demo-done-badge {
+          color: #047857;
+          border-color: rgba(4, 120, 87, 0.5);
+        }
+
+        /* 5. Higher-Contrast Borders Across Workspace Cards, Controls & Modals */
+        .btn, .ctrl-select,
+        #boxMol, #boxCond, #boxName,
+        #compareDrawer, #iupacExplainBox, #atomPopover, #completeBanner,
+        .dex-card, .lib-item,
+        .panel, .card, .sidebar, .board-panel, .board-stage, .stage-card,
+        .skeletal-card, .viewer-card, .props-box, .stats-box, .inspector-bar,
+        .modal-card, .modal-box, .modal-content {
+          border-color: var(--ui-border) !important;
+        }
+        .btn, .ctrl-select {
+          border-width: 1.5px !important;
+        }
+        .btn:hover, .ctrl-select:focus {
+          border-color: var(--ui-border-strong) !important;
+        }
+        #boxMol, #boxCond, #boxName, .dex-card, .lib-item, #atomPopover, #completeBanner {
+          border-width: 1.5px !important;
+        }
+        .dex-card.discovered {
+          border-color: rgba(16, 185, 129, 0.65) !important;
+        }
+        #boardSvg {
+          border-color: var(--mode-border) !important;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    const modeTabsEl = document.querySelector('.mode-tabs');
+    if (modeTabsEl && !modeTabsEl.querySelector('.mode-tray-label')) {
+      const lbl = document.createElement('span');
+      lbl.className = 'mode-tray-label';
+      lbl.textContent = 'Mode / โหมด';
+      modeTabsEl.insertBefore(lbl, modeTabsEl.firstChild);
+    }
+    document.body.dataset.mode = state.mode;
+  }
+
   /* --- MOVING POINTING-HAND GUIDE (FIRST DEMO AUTO + ON-DEMAND HINT) --- */
   const FIRST_DEMO_GUIDE_KEY = 'valence_first_demo_guided_v1';
   const tutHand = {
@@ -159,10 +449,10 @@
         .tut-hand-cursor { position:absolute; width:44px; height:44px; margin-left:-20px; margin-top:-6px; filter:drop-shadow(0 4px 10px rgba(0,0,0,.45)); will-change:transform,opacity; }
         .tut-hand-layer.active .tut-hand-cursor { animation:tutHandGlide 2.1s cubic-bezier(.4,0,.2,1) infinite; }
         .tut-hand-layer.is-tap.active .tut-hand-cursor { animation:tutHandTap 1.3s ease-in-out infinite; }
-        .tut-hand-label { position:absolute; transform:translateX(-50%); padding:5px 11px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.2px; white-space:nowrap; color:#ecfdf5; background:rgba(15,23,42,.92); border:1px solid rgba(52,211,153,.55); box-shadow:0 4px 14px rgba(0,0,0,.35); }
-        .tut-hand-layer.is-remove .tut-hand-label { color:#fee2e2; border-color:rgba(248,113,113,.6); }
-        body.paper-theme .tut-hand-label { color:#065f46; background:rgba(255,255,255,.96); border-color:rgba(4,120,87,.45); }
-        body.paper-theme .tut-hand-layer.is-remove .tut-hand-label { color:#b91c1c; border-color:rgba(220,38,38,.45); }
+        .tut-hand-label { position:absolute; transform:translateX(-50%); padding:5px 11px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.2px; white-space:nowrap; color:#ecfdf5; background:rgba(15,23,42,.92); border:1.5px solid rgba(52,211,153,.65); box-shadow:0 4px 14px rgba(0,0,0,.35); }
+        .tut-hand-layer.is-remove .tut-hand-label { color:#fee2e2; border-color:rgba(248,113,113,.65); }
+        body.paper-theme .tut-hand-label { color:#065f46; background:rgba(255,255,255,.96); border-color:rgba(4,120,87,.5); }
+        body.paper-theme .tut-hand-layer.is-remove .tut-hand-label { color:#b91c1c; border-color:rgba(220,38,38,.5); }
         @keyframes tutHandGlide {
           0%   { opacity:0; transform:translate3d(0,10px,0) scale(1.06); }
           12%  { opacity:1; transform:translate3d(0,0,0) scale(1); }
@@ -348,10 +638,15 @@
     }
   }
 
-  // Helpful console utility for testing first-visit behavior without clearing your save
+  // Console helpers for testing first-visit hand & demo checkmarks
   window.resetValenceTutorial = () => {
     try { localStorage.removeItem(FIRST_DEMO_GUIDE_KEY); } catch (_) {}
     loadDemo(0);
+  };
+  window.resetDemoCheckmarks = () => {
+    completedDemos.clear();
+    try { localStorage.removeItem(COMPLETED_DEMOS_KEY); } catch (_) {}
+    renderAll();
   };
 
   let toastTimer = null;
@@ -662,6 +957,7 @@
     stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint();
     if (window.ChemQuiz && window.ChemQuiz.stop) window.ChemQuiz.stop();
     state.mode = m;
+    document.body.dataset.mode = m;
     document.querySelectorAll('.mode-tabs [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
     if (m === 'demo') loadDemo(state.demoIndex);
     else if (m === 'unlimited') generateUnlimited(state.unlimitedSize);
@@ -675,6 +971,7 @@
     if (!DEMOS.length) return;
     stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom();
     state.resFP = ''; state.resHybrid = false; state.demoIndex = ((idx % DEMOS.length) + DEMOS.length) % DEMOS.length;
+    document.body.dataset.mode = state.mode;
     if (state.demoIndex > 0) markFirstDemoDone();
     const d = DEMOS[state.demoIndex];
     state.rows = d.rows; state.cols = d.cols; state.nodes = d.nodes.map(n=>({charge:0,...n})); state.edges = new Map();
@@ -792,7 +1089,7 @@
     }
 
     const hybridKeys = (state.resHybrid && state.resData) ? state.resData.hybridKeys : null;
-    const gridCol = isPaper ? 'rgba(15,23,42,0.12)' : 'rgba(148,163,184,0.11)';
+    const gridCol = isPaper ? 'rgba(15,23,42,0.16)' : 'rgba(148,163,184,0.16)';
     const p = ['<g class="grid">'];
     for (let r=0;r<state.rows;r++) p.push(`<line x1="${ox}" y1="${oy+r*step}" x2="${ox+(state.cols-1)*step}" y2="${oy+r*step}" stroke="${gridCol}" stroke-width="1"/>`);
     for (let c=0;c<state.cols;c++) p.push(`<line x1="${ox+c*step}" y1="${oy}" x2="${ox+c*step}" y2="${oy+(state.rows-1)*step}" stroke="${gridCol}" stroke-width="1"/>`);
@@ -946,8 +1243,17 @@
   }
 
   function renderSidebarAndBanner(info) {
-    if (state.mode === 'demo' && DEMOS[state.demoIndex]) { const d = DEMOS[state.demoIndex]; demoFocusCard.style.display='flex'; demoFocusBadge.textContent=d.group; demoFocusTitle.textContent=d.title; demoFocusDesc.textContent=d.desc; }
-    else demoFocusCard.style.display='none';
+    if (state.mode === 'demo' && DEMOS[state.demoIndex]) {
+      const d = DEMOS[state.demoIndex];
+      demoFocusCard.style.display='flex';
+      demoFocusBadge.textContent=d.group;
+      demoFocusTitle.innerHTML = isDemoCompleted(state.demoIndex)
+        ? `${d.title} <span class="demo-done-badge">✓ Played</span>`
+        : d.title;
+      demoFocusDesc.textContent=d.desc;
+    } else {
+      demoFocusCard.style.display='none';
+    }
 
     renderSkeletal(info); syncViewerLayers(info); renderInspector(info); refreshResonance(info); renderCompareDrawer(info);
 
@@ -1021,7 +1327,11 @@
 
     if (solved && !isEdit && state.mode !== 'react' && state.mode !== 'quiz') {
       if (!state.wasSolved) {
-        if (state.mode === 'demo' && state.demoIndex === 0) { markFirstDemoDone(); hideTutHand(); }
+        if (state.mode === 'demo') {
+          if (state.demoIndex === 0) { markFirstDemoDone(); hideTutHand(); }
+          markDemoCompleted(state.demoIndex);
+          syncDemoCheckmarkUI();
+        }
         state.solvedBannerDismissed = false;
         if (window.ChemStorage) window.ChemStorage.recordDiscovery(autoName.replace(/\s*\([^)]*\)$/, ''));
       }
@@ -1056,8 +1366,9 @@
     $('elStampGroup').querySelectorAll('[data-stamp]').forEach(b => b.classList.toggle('active', b.dataset.stamp === state.stampEl));
 
     if (state.mode === 'demo' && DEMOS.length) {
-      const opts = DEMOS.map((d, i) => `<option value="${i}" ${i===state.demoIndex?'selected':''}>${d.title}</option>`).join('');
-      subbar.innerHTML = `<div class="subbar-group"><select id="demoSelect" class="ctrl-select">${opts}</select><span class="fg-pill">${DEMOS[state.demoIndex].group}</span></div><div class="subbar-group"><button class="btn sm" data-act="demoPrev">◀</button><button class="btn sm" data-act="demoNext">▶</button><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn primary sm" data-act="demoPlay">▶ Play <span class="th-lbl">เล่น</span></button><button class="btn emerald sm" data-act="demoComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
+      const opts = DEMOS.map((d, i) => `<option value="${i}" ${i===state.demoIndex?'selected':''}>${d.title}${isDemoCompleted(i) ? ' ✓' : ''}</option>`).join('');
+      const doneCls = completedDemos.size >= DEMOS.length ? ' all-done' : '';
+      subbar.innerHTML = `<div class="subbar-group"><select id="demoSelect" class="ctrl-select">${opts}</select><span id="demoProgressPill" class="demo-progress-pill${doneCls}">✓ ${completedDemos.size}/${DEMOS.length}</span><span class="fg-pill">${DEMOS[state.demoIndex].group}</span></div><div class="subbar-group"><button class="btn sm" data-act="demoPrev">◀</button><button class="btn sm" data-act="demoNext">▶</button><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn primary sm" data-act="demoPlay">▶ Play <span class="th-lbl">เล่น</span></button><button class="btn emerald sm" data-act="demoComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
     } else if (state.mode === 'unlimited') {
       subbar.innerHTML = `<div class="subbar-group"><select id="unlimitedSizeSel" class="ctrl-select"><option value="small" ${state.unlimitedSize==='small'?'selected':''}>Small (3 Heavy)</option><option value="medium" ${state.unlimitedSize==='medium'?'selected':''}>Medium (4 Heavy)</option><option value="large" ${state.unlimitedSize==='large'?'selected':''}>Large (5 Heavy)</option><option value="ring" ${state.unlimitedSize==='ring'?'selected':''}>Closed Ring</option></select><button class="btn primary sm" data-act="newUnlimited">🎲 New <span class="th-lbl">สุ่มใหม่</span></button></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="unlimitedComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
     } else if (state.mode === 'manualh' && MANUAL_H_LEVELS.length) {
@@ -1070,6 +1381,7 @@
   }
 
   function renderAll() {
+    document.body.dataset.mode = state.mode;
     updateEngineBadges(); syncUndoButtons(); syncAccountBadge();
     toggleDisplayBtn.textContent = state.showElements ? 'El ⇄ 4,3,2,1' : '4,3,2,1 ⇄ El';
     toggleLPBtn.classList.toggle('active', state.showLonePairs);
@@ -1346,6 +1658,7 @@
   }
   if (window.ChemStorage) window.ChemStorage.onChange(syncAccountBadge);
 
+  ensureModeThemeUI();
   applySavedPrefs();
   loadDemo(0);
 })();
