@@ -1,6 +1,6 @@
 {
-  "name": "Valence Hashi: Organic Chemistry Lab",
-  "short_name": "Valence Hashi",
+  "name": "Valence: Organic Chemistry Lab",
+  "short_name": "Valence Or-Chem",
   "description": "Interactive Organic Chemistry Lab — Lewis Structures, Skeletal Drawing, 3D VSEPR, Organic Alchemy Reactions & Adaptive Quiz",
   "start_url": "./index.html",
   "display": "standalone",
