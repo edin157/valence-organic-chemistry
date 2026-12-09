@@ -1,25 +1,31 @@
 /**
- * sw.js — Offline-First Service Worker for Valence Organic Chemistry PWA (v6)
+ * sw.js — Offline-First Service Worker for Valence Organic Chemistry PWA (v10)
  * Caches all modular app files so installed devices work 100% offline.
  */
-const CACHE_NAME = 'valence-hashi-v6';
+const CACHE_NAME = 'valence-hashi-v10';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
   './storage_sync.js',
+  './chem_i18n_th.js',
   './compounds.js',
+  './compounds_bluebook.js',
   './svg_renderer.js',
   './puzzles.js',
+  './nomenclature_data.js',
   './nomenclature.js',
+  './builder_layout.js',
   './builder_engine.js',
   './viewer_3d.js',
   './reactions_data.js',
+  './react_engine.js',
   './react_mode.js',
   './quiz_data.js',
   './quiz_pads.js',
   './quiz_mode.js',
+  './ui_enhancements.js',
   './tutorial_hand.js',
   './app.js'
 ];

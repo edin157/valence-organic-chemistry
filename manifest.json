@@ -1,17 +1,27 @@
 {
+  "id": "./",
   "name": "Valence: Organic Chemistry Lab",
-  "short_name": "Valence Or-Chem",
-  "description": "Interactive Organic Chemistry Lab — Lewis Structures, Skeletal Drawing, 3D VSEPR, Organic Alchemy Reactions & Adaptive Quiz",
+  "short_name": "Valence Chem",
+  "description": "Offline Organic Chemistry Lab — IUPAC 2013 Nomenclature, EN/ไทย Support, Lewis & Skeletal Drawing, 3D VSEPR, Universal Reaction Mixer & Adaptive Quiz",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0b1120",
   "theme_color": "#0b1120",
+  "categories": ["education", "science"],
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2315803d'/%3E%3Cstop offset='1' stop-color='%231e3a8a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='42' fill='url(%23g)'/%3E%3Ctext x='96' y='118' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='78' fill='%23f8fafc'%3EVH%3C/text%3E%3C/svg%3E",
-      "sizes": "192x192",
-      "type": "image/svg+xml"
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2315803d'/%3E%3Cstop offset='1' stop-color='%231e3a8a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='184' height='184' rx='40' fill='url(%23g)' stroke='%234ade80' stroke-width='6'/%3E%3Ctext x='96' y='118' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='64' fill='%23f8fafc'%3EVOC%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2315803d'/%3E%3Cstop offset='1' stop-color='%231e3a8a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' fill='url(%23g)'/%3E%3Ctext x='96' y='115' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='56' fill='%23f8fafc'%3EVOC%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }

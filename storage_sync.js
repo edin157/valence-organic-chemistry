@@ -1,20 +1,14 @@
 /**
- * storage_sync.js v1.0 — Unified Guest Mode, Easy Accounts & Multi-Device Sync
- *
- * Works 100% offline right now AND upgrades instantly to live Cloud Sync
- * when you deploy online and paste your free Supabase URL & Anon Key below!
- *
- * Modes:
- *  - Guest Mode (Default): Saves progress locally on this device only (zero friction).
- *  - Account Mode: Easy Sign Up / Sign In (Username + PIN/Password). Automatically
- *    migrates existing Guest progress into the account, syncs to Cloud if configured,
- *    and supports 1-tap Sync Code / Backup File transfer across devices even offline!
+ * storage_sync.js v1.1 — Unified Guest Mode, Easy Accounts & Multi-Device Sync
+ * Upgraded in v1.1:
+ *  - Debounced cloud push (1.2s) to prevent network spam during Quiz Sprints
+ *  - Added completedDemos to sync payload & raised savedMolecules cap to 100
+ *  - Accepts both VOC- and legacy VH4- Sync Codes
  */
 (function (global) {
   'use strict';
 
-  // OPTIONAL: When hosting online (GitHub Pages / Vercel / Netlify), paste your
-  // free Supabase project URL & public anon key to enable live multi-device cloud sync.
+  // OPTIONAL: Paste your free Supabase project URL & public anon key to enable live cloud sync.
   // Table SQL: create table user_profiles (username text primary key, pin_hash text, payload jsonb, updated_at timestamptz default now());
   const CLOUD_CONFIG = {
     supabaseUrl: '',     // e.g. 'https://your-project.supabase.co'
@@ -30,6 +24,7 @@
     mastery: {},
     discoveries: [],
     completedChallenges: [],
+    completedDemos: [],
     prefs: { paperTheme: false, bilingualTH: false },
     updatedAt: Date.now()
   });
@@ -38,6 +33,7 @@
   let session = { mode: 'guest', username: 'Guest', email: '', pinHash: '' };
   let data = DEFAULT_DATA();
   let cloudStatus = 'Local Device';
+  let cloudPushTimer = null;
 
   function simpleHash(str) {
     let h = 2166136261;
@@ -57,6 +53,7 @@
       mastery: raw.mastery && typeof raw.mastery === 'object' ? raw.mastery : {},
       discoveries: Array.isArray(raw.discoveries) ? raw.discoveries : [],
       completedChallenges: Array.isArray(raw.completedChallenges) ? raw.completedChallenges : [],
+      completedDemos: Array.isArray(raw.completedDemos) ? raw.completedDemos : [],
       prefs: Object.assign(base.prefs, raw.prefs || {}),
       updatedAt: Number(raw.updatedAt) || Date.now()
     };
@@ -66,12 +63,13 @@
     const out = normalizeData(a), inc = normalizeData(b);
     out.discoveries = [...new Set([...out.discoveries, ...inc.discoveries])];
     out.completedChallenges = [...new Set([...out.completedChallenges, ...inc.completedChallenges])];
+    out.completedDemos = [...new Set([...out.completedDemos, ...inc.completedDemos])];
     for (const [k, v] of Object.entries(inc.mastery)) {
       if (!out.mastery[k] || (v.box || 1) > (out.mastery[k].box || 1)) out.mastery[k] = v;
     }
     const seenIds = new Set(out.savedMolecules.map(m => m.id));
     for (const m of inc.savedMolecules) if (!seenIds.has(m.id)) out.savedMolecules.push(m);
-    out.savedMolecules = out.savedMolecules.slice(0, 60);
+    out.savedMolecules = out.savedMolecules.slice(0, 100);
     out.updatedAt = Math.max(out.updatedAt, inc.updatedAt, Date.now());
     return out;
   }
@@ -115,6 +113,12 @@
     } catch (_) {
       cloudStatus = 'Offline (Will Sync)'; emit(); return false;
     }
+  }
+
+  function scheduleCloudPush() {
+    if (!hasCloud() || session.mode !== 'account') return;
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(() => { pushToCloud(); }, 1200);
   }
 
   async function pullFromCloud(username, pinHash) {
@@ -188,20 +192,20 @@
   }
 
   function exportSyncCode() {
-    const payload = { v: 4, user: session.username, email: session.email || '', pinHash: session.pinHash || '', data };
+    const payload = { v: 5, user: session.username, email: session.email || '', pinHash: session.pinHash || '', data };
     try {
       const bytes = new TextEncoder().encode(JSON.stringify(payload));
       let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
-      return 'VH4-' + btoa(bin);
+      return 'VOC-' + btoa(bin);
     } catch (_) { return JSON.stringify(payload); }
   }
 
   function importSyncCode(codeRaw) {
     const raw = String(codeRaw || '').trim();
-    if (!raw) return { ok: false, msg: 'Paste a VH4-... Sync Code first.' };
+    if (!raw) return { ok: false, msg: 'Paste a VOC-... or VH4-... Sync Code first.' };
     try {
       let jsonStr = raw;
-      if (raw.startsWith('VH4-')) {
+      if (raw.startsWith('VOC-') || raw.startsWith('VH4-')) {
         const bin = atob(raw.slice(4));
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -222,7 +226,7 @@
   function savePatch(mutatorFn) {
     mutatorFn(data);
     persistLocal();
-    if (hasCloud() && session.mode === 'account') pushToCloud();
+    scheduleCloudPush();
     emit();
   }
 
@@ -277,14 +281,15 @@
     importSyncCode,
     pushToCloud,
     getSavedMolecules: () => data.savedMolecules,
-    setSavedMolecules: (list) => savePatch(d => { d.savedMolecules = list.slice(0, 60); }),
+    setSavedMolecules: (list) => savePatch(d => { d.savedMolecules = list.slice(0, 100); }),
     getMastery: () => data.mastery,
     setMastery: (m) => savePatch(d => { d.mastery = m; }),
-    recordDiscovery: (key) => { if (!key) return; const k = String(key).toLowerCase(); if (!data.discoveries.includes(k)) savePatch(d => { d.discoveries.push(k); }); },
+    recordDiscovery: (key) => { const k = String(key || '').trim().toLowerCase(); if (k && !data.discoveries.includes(k)) savePatch(d => { d.discoveries.push(k); }); },
     getDiscoveries: () => data.discoveries,
     recordChallengeDone: (id) => { if (!id || data.completedChallenges.includes(id)) return; savePatch(d => { d.completedChallenges.push(id); }); },
+    getCompletedChallenges: () => data.completedChallenges,
     getPrefs: () => data.prefs,
     setPref: (k, v) => savePatch(d => { d.prefs[k] = v; }),
-    version: '1.0.0'
+    version: '1.1.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

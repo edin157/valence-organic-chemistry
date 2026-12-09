@@ -1,24 +1,61 @@
 /**
- * quiz_pads.js v1.0 — Interactive Drawing Pads for Quiz Mode
- * Contains:
- *  - HexPad: Black hexagonal dot-grid skeletal drawing canvas + element search/stamping
- *  - LewisPad: Square group-Lewis grid (CH3, H3C, CH2, COOH, OH… & drag box-to-box)
+ * quiz_pads.js v1.1 — Interactive Drawing Pads for Quiz Mode
+ * New in v1.1:
+ *  - Smooth LewisPad: drag-to-empty-dot creates & bonds, tap bond to cycle 1→2→3→del,
+ *    auto-commit on blur/tap-away, Tab-to-chain typing, and inline quick-pick chips
+ *  - Expanded group parser (CO, CO2, H2O2, OOH, OC2H5, CH(CH3)2, C(CH3)3, Ph, CF3…)
+ *  - Carbon monoxide (C≡O) coordinate-bond valence handling & Paper/Dark theme sync
  */
 (function (global) {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
   const toSub = (n) => (global.ChemRender ? global.ChemRender.toSubscript(n) : String(n));
-  const valMap = () => (global.ChemQuizData ? global.ChemQuizData.VALENCE_MAP : { H:1, C:4, N:3, O:2, Cl:1, Br:1, F:1, S:2 });
-  const elCI = () => (global.ChemQuizData ? global.ChemQuizData.EL_CI : { h:'H', c:'C', n:'N', o:'O', cl:'Cl', br:'Br', f:'F', s:'S' });
+  const valMap = () => (global.ChemQuizData ? global.ChemQuizData.VALENCE_MAP : { H:1, C:4, N:3, O:2, Cl:1, Br:1, F:1, I:1, S:2, P:3 });
+  const elCI = () => (global.ChemQuizData ? global.ChemQuizData.EL_CI : { h:'H', c:'C', n:'N', o:'O', cl:'Cl', br:'Br', f:'F', i:'I', s:'S', p:'P' });
 
   const padState = {
     hexDots: [], hexAdjMap: new Map(), hexNodes: new Map(), hexEdges: new Map(),
     hexTool: 'BOND', hexDragFrom: null, hexDragPt: null, hexUndo: [],
     lewRows: 5, lewCols: 7, lewNodes: new Map(), lewEdges: new Map(), lewNextId: 1,
-    lewTool: 'TYPE', lewDragFrom: null, lewDragStart: null, lewDragPt: null, lewDragMoved: false, lewDragNode: null,
-    lewEditCell: null, lewUndo: []
+    lewTool: 'TYPE', lewDragFrom: null, lewDragStart: null, lewDragPt: null,
+    lewDragMoved: false, lewDragNode: null, lewDragSnap: null,
+    lewEditCell: null, lewAutoBondFromId: null, lewUndo: []
   };
+
+  function ptSegDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    if (!l2) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function injectPadStyles() {
+    if (document.getElementById('quizPadsSmoothCSS')) return;
+    const st = document.createElement('style');
+    st.id = 'quizPadsSmoothCSS';
+    st.textContent = `
+      .lew-quick-chips {
+        display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;
+        max-width: 244px; justify-content: center;
+      }
+      .lew-qchip {
+        padding: 3px 7px; border-radius: 6px; font-size: 11px; font-weight: 800;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: rgba(30, 41, 59, 0.95); color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.45); cursor: pointer;
+        line-height: 1.25; transition: transform .1s ease, background .15s ease;
+      }
+      .lew-qchip:hover { background: rgba(56, 189, 248, 0.25); border-color: #38bdf8; transform: translateY(-1px); }
+      .lew-qchip.del { color: #fca5a5; border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.45); }
+      body.paper-theme .lew-qchip { background: #ffffff; color: #0f172a; border-color: rgba(15, 23, 42, 0.28); }
+      body.paper-theme .lew-qchip:hover { background: #e0f2fe; border-color: #0284c7; }
+      body.paper-theme .lew-qchip.del { color: #b91c1c; background: #fee2e2; border-color: rgba(220, 38, 38, 0.45); }
+      .lew-quick-hint { font-size: 10px; color: #94a3b8; margin-top: 4px; text-align: center; }
+      body.paper-theme .lew-quick-hint { color: #475569; }
+    `;
+    document.head.appendChild(st);
+  }
 
   /* =========================================================================
    * 1. BLACK HEXAGONAL DOT-GRID SKELETAL PAD
@@ -45,10 +82,10 @@
 
   function renderHexPad() {
     const svg = $('qHexSvg'); if (!svg) return;
-    const parts = ['<g stroke="rgba(148,163,184,0.06)" stroke-width="1">'];
+    const parts = ['<g stroke="rgba(148,163,184,0.08)" stroke-width="1">'];
     for (const dot of padState.hexDots) for (const nbId of padState.hexAdjMap.get(dot.id)) if (nbId > dot.id) { const nb = padState.hexDots[nbId]; parts.push(`<line x1="${dot.x.toFixed(1)}" y1="${dot.y.toFixed(1)}" x2="${nb.x.toFixed(1)}" y2="${nb.y.toFixed(1)}"/>`); }
     parts.push('</g><g>');
-    for (const d of padState.hexDots) { const has = padState.hexNodes.has(d.id); parts.push(`<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${has?4.2:2.5}" fill="${has?'rgba(74,222,128,0.65)':'rgba(148,163,184,0.34)'}"/>`); }
+    for (const d of padState.hexDots) { const has = padState.hexNodes.has(d.id); parts.push(`<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${has?4.2:2.6}" fill="${has?'rgba(74,222,128,0.68)':'rgba(148,163,184,0.38)'}"/>`); }
     parts.push('</g><g>');
     for (const e of padState.hexEdges.values()) {
       const a = padState.hexDots[e.a], b = padState.hexDots[e.b]; if (!a || !b) continue;
@@ -70,11 +107,21 @@
 
   function hexSvgPt(svg, ev) { const r = svg.getBoundingClientRect(); return { x:(ev.clientX-r.left)*(HEX_W/(r.width||1)), y:(ev.clientY-r.top)*(HEX_H/(r.height||1)) }; }
   function findNearestHexDot(pt, maxR = 20) { let best = null, bd = maxR; for (const d of padState.hexDots) { const dist = Math.hypot(d.x - pt.x, d.y - pt.y); if (dist < bd) { bd = dist; best = d; } } return best; }
+  function hitHexBond(pt) {
+    let best = null, bd = 11;
+    for (const [k, e] of padState.hexEdges.entries()) {
+      const a = padState.hexDots[e.a], b = padState.hexDots[e.b];
+      if (!a || !b) continue;
+      const d = ptSegDist(pt.x, pt.y, a.x, a.y, b.x, b.y);
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  }
 
   function syncHexToolBtns() {
     document.querySelectorAll('#qHexTools [data-htool]').forEach(b => b.classList.toggle('active', b.dataset.htool === padState.hexTool));
     const lbl = $('qHexActiveLbl');
-    if (lbl) lbl.textContent = padState.hexTool === 'BOND' ? 'Drag dot→dot for C–C / = / ≡' : padState.hexTool === 'ERASE' ? 'Tap dot to erase atom & bonds' : `Tap any hex dot to stamp "${padState.hexTool}"`;
+    if (lbl) lbl.textContent = padState.hexTool === 'BOND' ? 'Drag dot→dot (or tap bond for = / ≡)' : padState.hexTool === 'ERASE' ? 'Tap dot or bond to erase' : `Tap any hex dot to stamp "${padState.hexTool}"`;
   }
 
   function evaluateHex() {
@@ -85,6 +132,13 @@
       nodes.push({ id:nid, r:d.r, c:d.c, el:info.el, valence:vMap[info.el]??4, charge:0 });
     }
     for (const e of padState.hexEdges.values()) if (idMap.has(e.a) && idMap.has(e.b)) edges.push([idMap.get(e.a), idMap.get(e.b), e.order]);
+    // Recognize C≡O (carbon monoxide) before filling H's
+    if (nodes.length === 2 && edges.length === 1 && edges[0][2] === 3) {
+      const els = new Set([nodes[0].el, nodes[1].el]);
+      if (els.has('C') && els.has('O')) {
+        nodes.forEach(n => { if (n.el === 'C') { n.valence = 3; n.charge = -1; } else if (n.el === 'O') { n.valence = 3; n.charge = 1; } });
+      }
+    }
     const snap = nodes.length;
     for (let i = 0; i < snap; i++) {
       if (nodes[i].el === 'H') continue;
@@ -102,88 +156,322 @@
   }
 
   /* =========================================================================
-   * 2. LEWIS GROUP GRID (CH3, H3C, CH2, COOH, OH… & DRAG TO CHAIN)
+   * 2. SMOOTH LEWIS GROUP GRID (CH3, H3C, CH2, COOH, OH… & DRAG TO CHAIN)
    * ========================================================================= */
   const LEW_W = 680, LEW_H = 290;
-  function lewCellXY(r, c) { const padX = 56, padY = 42, sx = (LEW_W - padX * 2) / (padState.lewCols - 1), sy = (LEW_H - padY * 2) / (padState.lewRows - 1); return { x: padX + c * sx, y: padY + r * sy }; }
-  function lewClear() { padState.lewNodes.clear(); padState.lewEdges.clear(); padState.lewUndo = []; padState.lewDragFrom = null; padState.lewDragPt = null; hideLewInput(); renderLewisGrid(); }
+  function lewCellXY(r, c) { const padX = 56, padY = 40, sx = (LEW_W - padX * 2) / (padState.lewCols - 1), sy = (LEW_H - padY * 2) / (padState.lewRows - 1); return { x: padX + c * sx, y: padY + r * sy }; }
+  function lewClear() { padState.lewNodes.clear(); padState.lewEdges.clear(); padState.lewUndo = []; padState.lewDragFrom = null; padState.lewDragPt = null; padState.lewDragSnap = null; padState.lewAutoBondFromId = null; hideLewInput(); renderLewisGrid(); }
   function lewPushUndo() { padState.lewUndo.push({ nodes:[...padState.lewNodes.entries()].map(([k,v])=>[k,{...v}]), edges:[...padState.lewEdges.entries()].map(([k,v])=>[k,{...v}]) }); if (padState.lewUndo.length > 30) padState.lewUndo.shift(); }
   function lewDoUndo() { const s = padState.lewUndo.pop(); if (!s) return; padState.lewNodes = new Map(s.nodes); padState.lewEdges = new Map(s.edges); hideLewInput(); renderLewisGrid(); }
-  function hideLewInput() { const w = $('qLewInline'); if (w) w.classList.remove('show'); padState.lewEditCell = null; }
-  function openLewInput(r, c, existing = null) {
-    const svg = $('qLewSvg'), wrap = $('qLewInline'), inp = $('qLewInput'); if (!svg || !wrap || !inp) return;
-    padState.lewEditCell = { r, c }; const xy = lewCellXY(r, c), rect = svg.getBoundingClientRect();
-    wrap.style.left = `${(xy.x / LEW_W) * rect.width}px`; wrap.style.top = `${(xy.y / LEW_H) * rect.height}px`;
-    wrap.classList.add('show'); inp.value = existing ? existing.label : '';
-    setTimeout(() => { inp.focus(); inp.select(); }, 10);
+
+  function hideLewInput() {
+    const w = $('qLewInline');
+    if (w) w.classList.remove('show');
+    padState.lewEditCell = null;
+    padState.lewAutoBondFromId = null;
   }
+
+  function ensureLewQuickChips() {
+    const wrap = $('qLewInline');
+    if (!wrap || wrap.querySelector('.lew-quick-chips')) return;
+    const chips = [
+      { v:'CH3', t:'CH₃' }, { v:'CH2', t:'CH₂' }, { v:'CH', t:'CH' }, { v:'C', t:'C' }, { v:'H', t:'H' },
+      { v:'OH', t:'OH' }, { v:'O', t:'O' }, { v:'COOH', t:'COOH' }, { v:'NH2', t:'NH₂' }, { v:'Cl', t:'Cl' },
+      { v:'__DEL__', t:'🗑️', cls:'del' }
+    ];
+    const bar = document.createElement('div');
+    bar.className = 'lew-quick-chips';
+    bar.innerHTML = chips.map(ch => `<button type="button" class="lew-qchip ${ch.cls||''}" data-qchip="${ch.v}">${ch.t}</button>`).join('');
+    const hint = document.createElement('div');
+    hint.className = 'lew-quick-hint';
+    hint.textContent = 'Enter = Save • Tab = Next box & bond • Drag box→dot = Connect';
+    wrap.appendChild(bar);
+    wrap.appendChild(hint);
+
+    bar.addEventListener('pointerdown', (ev) => {
+      const btn = ev.target.closest('[data-qchip]');
+      if (!btn) return;
+      ev.preventDefault();
+      const val = btn.dataset.qchip;
+      const inp = $('qLewInput');
+      if (val === '__DEL__') {
+        if (inp) inp.value = '';
+        commitLewInput({ keepFocus: false });
+      } else {
+        if (inp) inp.value = val;
+        commitLewInput({ keepFocus: false });
+      }
+    });
+  }
+
+  function openLewInput(r, c, existing = null, opts = {}) {
+    const svg = $('qLewSvg'), wrap = $('qLewInline'), inp = $('qLewInput');
+    if (!svg || !wrap || !inp) return;
+    ensureLewQuickChips();
+    padState.lewEditCell = { r, c };
+    padState.lewAutoBondFromId = opts.autoBondFromId ?? null;
+
+    const xy = lewCellXY(r, c), rect = svg.getBoundingClientRect();
+    const rawLeft = (xy.x / LEW_W) * rect.width;
+    const rawTop = (xy.y / LEW_H) * rect.height;
+    const clampedLeft = Math.max(132, Math.min(Math.max(132, rect.width - 132), rawLeft));
+    const clampedTop = Math.max(46, Math.min(Math.max(46, rect.height - 96), rawTop));
+
+    wrap.style.left = `${clampedLeft}px`;
+    wrap.style.top = `${clampedTop}px`;
+    wrap.classList.add('show');
+    inp.value = opts.prefill !== undefined ? opts.prefill : (existing ? existing.label : '');
+    setTimeout(() => { inp.focus(); inp.select(); }, 15);
+  }
+
   function syncLewToolBtns() { document.querySelectorAll('#qLewTools [data-ltool]').forEach(b => b.classList.toggle('active', b.dataset.ltool === padState.lewTool)); }
 
   function expandGroupSpec(rawLabel) {
-    const s = String(rawLabel || '').trim().replace(/[₀-₉]/g, c => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(c))).replace(/\s+/g, ''); if (!s) return null;
+    const s = String(rawLabel || '').trim()
+      .replace(/[₀-₉]/g, c => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(c)))
+      .replace(/\s+/g, '');
+    if (!s) return null;
     const u = s.toUpperCase(), vMap = valMap(), ci = elCI();
+
+    // Common multi-atom functional groups & small inorganic units
     if (u === 'COOH' || u === 'HOOC') return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0},{el:'O',v:2,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,2],[0,2,1],[2,3,1]], anchor:0 };
+    if (u === 'COO' || u === 'OOC')   return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0},{el:'O',v:2,q:0}], bonds:[[0,1,2],[0,2,1]], anchor:0 };
+    if (u === 'CO2' || u === 'OCO')   return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0},{el:'O',v:2,q:0}], bonds:[[0,1,2],[0,2,2]], anchor:0 };
+    if (u === 'CO' || u === 'OC')     return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0}], bonds:[[0,1,2]], anchor:0 };
+    if (u === 'H2O2' || u === 'HOOH') return { atoms:[{el:'O',v:2,q:0},{el:'O',v:2,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[1,3,1]], anchor:0 };
+    if (u === 'OOH' || u === 'HOO')   return { atoms:[{el:'O',v:2,q:0},{el:'O',v:2,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[1,2,1]], anchor:0 };
     if (u === 'CHO' || u === 'OHC')   return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,2],[0,2,1]], anchor:0 };
     if (u === 'CN' || u === 'NC')     return { atoms:[{el:'C',v:4,q:0},{el:'N',v:3,q:0}], bonds:[[0,1,3]], anchor:0 };
     if (u === 'NO2' || u === 'O2N')   return { atoms:[{el:'N',v:4,q:1},{el:'O',v:2,q:0},{el:'O',v:1,q:-1}], bonds:[[0,1,2],[0,2,1]], anchor:0 };
     if (u === 'CONH2' || u === 'H2NOC') return { atoms:[{el:'C',v:4,q:0},{el:'O',v:2,q:0},{el:'N',v:3,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,2],[0,2,1],[2,3,1],[2,4,1]], anchor:0 };
-    if (u === 'OCH3' || u === 'H3CO' || u === 'CH3O') return { atoms:[{el:'O',v:2,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[1,2,1],[1,3,1],[1,4,1]], anchor:0 };
+    if (u === 'OCH3' || u === 'H3CO' || u === 'CH3O' || u === 'OME') return { atoms:[{el:'O',v:2,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[1,2,1],[1,3,1],[1,4,1]], anchor:0 };
+    if (u === 'OC2H5' || u === 'OCH2CH3' || u === 'C2H5O' || u === 'CH3CH2O' || u === 'OET') {
+      return { atoms:[{el:'O',v:2,q:0},{el:'C',v:4,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[1,2,1],[1,3,1],[1,4,1],[2,5,1],[2,6,1],[2,7,1]], anchor:0 };
+    }
     if (u === 'CH2OH' || u === 'HOCH2') return { atoms:[{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'O',v:2,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[0,3,1],[3,4,1]], anchor:0 };
-    if (u === 'C2H5' || u === 'CH2CH3') return { atoms:[{el:'C',v:4,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[0,3,1],[1,4,1],[1,5,1],[1,6,1]], anchor:0 };
-    const mFwd = s.match(/^([A-Za-z]{1,2})(?:H(\d*))?$/);
-    if (mFwd && ci[mFwd[1].toLowerCase()]) { const el = ci[mFwd[1].toLowerCase()], hCnt = mFwd[0].length > mFwd[1].length ? (mFwd[2] ? Number(mFwd[2]) : 1) : 0, atoms = [{ el, v:vMap[el]||1, q:0 }], bonds = []; for (let i=0;i<hCnt;i++) { atoms.push({el:'H',v:1,q:0}); bonds.push([0,i+1,1]); } return { atoms, bonds, anchor:0 }; }
-    const mRev = s.match(/^H(\d*)([A-Za-z]{1,2})$/);
-    if (mRev && ci[mRev[2].toLowerCase()]) { const el = ci[mRev[2].toLowerCase()], hCnt = mRev[1] ? Number(mRev[1]) : 1, atoms = [{ el, v:vMap[el]||1, q:0 }], bonds = []; for (let i=0;i<hCnt;i++) { atoms.push({el:'H',v:1,q:0}); bonds.push([0,i+1,1]); } return { atoms, bonds, anchor:0 }; }
+    if (u === 'CH2NH2' || u === 'NH2CH2') return { atoms:[{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'N',v:3,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[0,3,1],[3,4,1],[3,5,1]], anchor:0 };
+    if (u === 'NHCH3' || u === 'CH3NH') return { atoms:[{el:'N',v:3,q:0},{el:'H',v:1,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[2,3,1],[2,4,1],[2,5,1]], anchor:0 };
+    if (u === 'N(CH3)2') return { atoms:[{el:'N',v:3,q:0},{el:'C',v:4,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[1,3,1],[1,4,1],[1,5,1],[2,6,1],[2,7,1],[2,8,1]], anchor:0 };
+    if (u === 'C2H5' || u === 'CH2CH3' || u === 'CH3CH2' || u === 'ET') {
+      return { atoms:[{el:'C',v:4,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[0,3,1],[1,4,1],[1,5,1],[1,6,1]], anchor:0 };
+    }
+    if (u === 'CH(CH3)2' || u === 'IPR') {
+      return { atoms:[{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'C',v:4,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0},{el:'H',v:1,q:0}], bonds:[[0,1,1],[0,2,1],[2,3,1],[2,4,1],[2,5,1],[0,6,1],[6,7,1],[6,8,1],[6,9,1]], anchor:0 };
+    }
+    if (u === 'C(CH3)3' || u === 'TBU') {
+      const atoms = [{el:'C',v:4,q:0}], bonds = [];
+      for (let m = 0; m < 3; m++) {
+        const ci0 = atoms.length; atoms.push({el:'C',v:4,q:0}); bonds.push([0, ci0, 1]);
+        for (let h = 0; h < 3; h++) { const hi = atoms.length; atoms.push({el:'H',v:1,q:0}); bonds.push([ci0, hi, 1]); }
+      }
+      return { atoms, bonds, anchor: 0 };
+    }
+    if (u === 'C6H5' || u === 'PH') {
+      const atoms = [], bonds = [];
+      for (let i = 0; i < 6; i++) atoms.push({el:'C',v:4,q:0});
+      for (let i = 0; i < 6; i++) bonds.push([i, (i+1)%6, i%2===0?2:1]);
+      for (let i = 1; i < 6; i++) { const hi = atoms.length; atoms.push({el:'H',v:1,q:0}); bonds.push([i, hi, 1]); }
+      return { atoms, bonds, anchor: 0 };
+    }
+    // Halomethyl groups: CH2Cl, CHCl2, CCl3, CF3, CH2Br, etc.
+    const mHal = s.match(/^C(?:H(\d*))?(Cl|Br|F|I)(\d*)$/i);
+    if (mHal && ci[mHal[2].toLowerCase()]) {
+      const hCnt = mHal[0].toLowerCase().includes('h') ? (mHal[1] ? Number(mHal[1]) : 1) : 0;
+      const hal = ci[mHal[2].toLowerCase()], halCnt = mHal[3] ? Number(mHal[3]) : 1;
+      if (hCnt + halCnt <= 4) {
+        const atoms = [{el:'C',v:4,q:0}], bonds = [];
+        for (let i = 0; i < hCnt; i++) { atoms.push({el:'H',v:1,q:0}); bonds.push([0, atoms.length-1, 1]); }
+        for (let i = 0; i < halCnt; i++) { atoms.push({el:hal,v:1,q:0}); bonds.push([0, atoms.length-1, 1]); }
+        return { atoms, bonds, anchor: 0 };
+      }
+    }
+    // Standard XHn (e.g., CH3, CH2, CH, C, OH, NH2, SH, H, Cl, O, N)
+    const mFwd = s.match(/^([A-Za-z]{1,2})(?:H(\d*))?$/i);
+    if (mFwd && ci[mFwd[1].toLowerCase()]) {
+      const el = ci[mFwd[1].toLowerCase()];
+      const hasH = mFwd[0].length > mFwd[1].length;
+      const hCnt = hasH ? (mFwd[2] ? Number(mFwd[2]) : 1) : 0;
+      const atoms = [{ el, v:vMap[el]||1, q:0 }], bonds = [];
+      for (let i = 0; i < hCnt; i++) { atoms.push({el:'H',v:1,q:0}); bonds.push([0, i+1, 1]); }
+      return { atoms, bonds, anchor: 0 };
+    }
+    // Reversed HnX (e.g., H3C, H2C, HO, H2N, HS)
+    const mRev = s.match(/^H(\d*)([A-Za-z]{1,2})$/i);
+    if (mRev && ci[mRev[2].toLowerCase()]) {
+      const el = ci[mRev[2].toLowerCase()];
+      const hCnt = mRev[1] ? Number(mRev[1]) : 1;
+      const atoms = [{ el, v:vMap[el]||1, q:0 }], bonds = [];
+      for (let i = 0; i < hCnt; i++) { atoms.push({el:'H',v:1,q:0}); bonds.push([0, i+1, 1]); }
+      return { atoms, bonds, anchor: 0 };
+    }
     return null;
   }
 
-  function commitLewInput() {
-    if (!padState.lewEditCell) return;
-    const { r, c } = padState.lewEditCell, raw = $('qLewInput').value.trim(), k = `${r},${c}`;
-    if (!raw) {
-      if (padState.lewNodes.has(k)) { lewPushUndo(); const did = padState.lewNodes.get(k).id; padState.lewNodes.delete(k); for (const [ek, e] of padState.lewEdges.entries()) if (e.a===did||e.b===did) padState.lewEdges.delete(ek); }
-      hideLewInput(); renderLewisGrid(); return;
+  function normalizeGroupLabel(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    // Tidy common lowercase typing (e.g. "ch3" -> "CH3", "oh" -> "OH", "cl" -> "Cl")
+    const ci = elCI();
+    if (ci[s.toLowerCase()]) return ci[s.toLowerCase()];
+    return s.replace(/cl/gi, 'Cl').replace(/br/gi, 'Br').replace(/[a-z]+/g, (m) => {
+      if (m === 'Cl' || m === 'Br') return m;
+      return m.toUpperCase();
+    });
+  }
+
+  function commitLewInput(opts = {}) {
+    if (!padState.lewEditCell) return true;
+    const { r, c } = padState.lewEditCell;
+    const inp = $('qLewInput');
+    const rawInput = inp ? inp.value.trim() : '';
+    const k = `${r},${c}`;
+
+    if (!rawInput) {
+      if (padState.lewNodes.has(k)) {
+        lewPushUndo();
+        const did = padState.lewNodes.get(k).id;
+        padState.lewNodes.delete(k);
+        for (const [ek, e] of padState.lewEdges.entries()) if (e.a===did||e.b===did) padState.lewEdges.delete(ek);
+      }
+      hideLewInput(); renderLewisGrid();
+      return true;
     }
-    if (!expandGroupSpec(raw)) {
-      const fb = $('qsFeedback'); if (fb) { fb.textContent = `⚠️ Unknown group "${raw}" — try CH3, H3C, CH2, CH, C, OH, COOH, NH2, O, Cl`; fb.style.color = '#fca5a5'; }
-      return;
+
+    const clean = normalizeGroupLabel(rawInput);
+    if (!expandGroupSpec(clean)) {
+      if (!opts.silent) {
+        const fb = $('qsFeedback');
+        if (fb) { fb.textContent = `⚠️ Unknown group "${rawInput}" — try CH3, H3C, CH2, CH, C, H, OH, COOH, NH2, O, Cl`; fb.style.color = '#fca5a5'; }
+      }
+      return false;
     }
+
     lewPushUndo();
-    if (padState.lewNodes.has(k)) padState.lewNodes.get(k).label = raw;
-    else padState.lewNodes.set(k, { id:padState.lewNextId++, r, c, label:raw });
-    hideLewInput(); renderLewisGrid();
+    let nodeId;
+    if (padState.lewNodes.has(k)) {
+      padState.lewNodes.get(k).label = clean;
+      nodeId = padState.lewNodes.get(k).id;
+    } else {
+      nodeId = padState.lewNextId++;
+      padState.lewNodes.set(k, { id: nodeId, r, c, label: clean });
+    }
+
+    // Auto-connect if arrived via Tab or drag-to-empty-dot
+    if (padState.lewAutoBondFromId !== null && padState.lewAutoBondFromId !== nodeId) {
+      const a = Math.min(padState.lewAutoBondFromId, nodeId);
+      const b = Math.max(padState.lewAutoBondFromId, nodeId);
+      const ek = `${a}-${b}`;
+      if (!padState.lewEdges.has(ek)) padState.lewEdges.set(ek, { a, b, order: 1 });
+    }
+
+    hideLewInput();
+    renderLewisGrid();
+
+    if (opts.advanceRight) {
+      const nc = c + 1;
+      if (nc < padState.lewCols) {
+        const nextExisting = padState.lewNodes.get(`${r},${nc}`) || null;
+        openLewInput(r, nc, nextExisting, { autoBondFromId: nodeId });
+      }
+    }
+    return true;
+  }
+
+  function getLewisNodeValenceStatus(gn) {
+    const spec = expandGroupSpec(gn.label);
+    if (!spec) return { rem: 0, over: false };
+    const anchor = spec.atoms[spec.anchor];
+    let usedInternal = 0;
+    for (const [a, b, o] of spec.bonds) {
+      if (a === spec.anchor || b === spec.anchor) usedInternal += o;
+    }
+    let usedExternal = 0;
+    for (const e of padState.lewEdges.values()) {
+      if (e.a === gn.id || e.b === gn.id) usedExternal += e.order;
+    }
+    const rem = anchor.v - (usedInternal + usedExternal);
+    return { rem, over: rem < 0, sat: rem === 0 };
   }
 
   function renderLewisGrid() {
     const svg = $('qLewSvg'); if (!svg) return;
-    const parts = ['<g stroke="rgba(148,163,184,0.11)" stroke-width="1">'];
+    const isPaper = document.body.classList.contains('paper-theme');
+    const gridCol = isPaper ? 'rgba(15,23,42,0.14)' : 'rgba(148,163,184,0.14)';
+    const parts = [`<g stroke="${gridCol}" stroke-width="1">`];
     for (let r = 0; r < padState.lewRows; r++) { const a = lewCellXY(r, 0), b = lewCellXY(r, padState.lewCols - 1); parts.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`); }
     for (let c = 0; c < padState.lewCols; c++) { const a = lewCellXY(0, c), b = lewCellXY(padState.lewRows - 1, c); parts.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`); }
     parts.push('</g>');
-    const byId = new Map(); for (const n of padState.lewNodes.values()) byId.set(n.id, n);
-    for (let r = 0; r < padState.lewRows; r++) for (let c = 0; c < padState.lewCols; c++) if (!padState.lewNodes.has(`${r},${c}`)) { const xy = lewCellXY(r, c); parts.push(`<circle cx="${xy.x.toFixed(1)}" cy="${xy.y.toFixed(1)}" r="4.2" fill="rgba(56,189,248,0.22)" stroke="rgba(56,189,248,0.48)" stroke-width="1"/>`); }
+
+    const byId = new Map();
+    for (const n of padState.lewNodes.values()) byId.set(n.id, n);
+
+    // Empty cell dots
+    for (let r = 0; r < padState.lewRows; r++) for (let c = 0; c < padState.lewCols; c++) {
+      if (!padState.lewNodes.has(`${r},${c}`)) {
+        const xy = lewCellXY(r, c);
+        const isSnap = padState.lewDragSnap && padState.lewDragSnap.r === r && padState.lewDragSnap.c === c;
+        parts.push(`<circle cx="${xy.x.toFixed(1)}" cy="${xy.y.toFixed(1)}" r="${isSnap?9.5:4.6}" fill="${isSnap?'rgba(56,189,248,0.32)':'rgba(56,189,248,0.22)'}" stroke="${isSnap?'#38bdf8':'rgba(56,189,248,0.52)'}" stroke-width="${isSnap?2:1}"/>`);
+      }
+    }
+
+    // Bonds
     parts.push('<g>');
     for (const e of padState.lewEdges.values()) {
       const a = byId.get(e.a), b = byId.get(e.b); if (!a || !b) continue;
       const pa = lewCellXY(a.r, a.c), pb = lewCellXY(b.r, b.c), dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1, nx = -dy/len, ny = dx/len;
-      const col = e.order === 1 ? '#e2e8f0' : e.order === 2 ? '#3b82f6' : '#f97316';
-      for (const o of (e.order===1?[0]:e.order===2?[-3.8,3.8]:[-6,0,6])) parts.push(`<line x1="${(pa.x+nx*o).toFixed(1)}" y1="${(pa.y+ny*o).toFixed(1)}" x2="${(pb.x+nx*o).toFixed(1)}" y2="${(pb.y+ny*o).toFixed(1)}" stroke="${col}" stroke-width="3" stroke-linecap="round"/>`);
+      const col = e.order === 1 ? (isPaper ? '#1e293b' : '#e2e8f0') : e.order === 2 ? '#3b82f6' : '#f97316';
+      for (const o of (e.order===1?[0]:e.order===2?[-3.8,3.8]:[-6,0,6])) {
+        parts.push(`<line x1="${(pa.x+nx*o).toFixed(1)}" y1="${(pa.y+ny*o).toFixed(1)}" x2="${(pb.x+nx*o).toFixed(1)}" y2="${(pb.y+ny*o).toFixed(1)}" stroke="${col}" stroke-width="3.2" stroke-linecap="round"/>`);
+      }
     }
     parts.push('</g>');
-    if (padState.lewDragFrom !== null && padState.lewDragPt) { const a = byId.get(padState.lewDragFrom); if (a) { const pa = lewCellXY(a.r, a.c); parts.push(`<line x1="${pa.x}" y1="${pa.y}" x2="${padState.lewDragPt.x.toFixed(1)}" y2="${padState.lewDragPt.y.toFixed(1)}" stroke="#38bdf8" stroke-width="3.5" stroke-dasharray="6 4"/>`); } }
+
+    // Active drag preview line (with magnetic snap)
+    if (padState.lewDragFrom !== null && padState.lewDragMoved && padState.lewDragPt) {
+      const a = byId.get(padState.lewDragFrom);
+      if (a) {
+        const pa = lewCellXY(a.r, a.c);
+        const snapXY = padState.lewDragSnap ? lewCellXY(padState.lewDragSnap.r, padState.lewDragSnap.c) : padState.lewDragPt;
+        parts.push(`<line x1="${pa.x}" y1="${pa.y}" x2="${snapXY.x.toFixed(1)}" y2="${snapXY.y.toFixed(1)}" stroke="#38bdf8" stroke-width="3.8" stroke-dasharray="6 4" stroke-linecap="round"/>`);
+      }
+    }
+
+    // Group boxes
     parts.push('<g>');
     for (const n of padState.lewNodes.values()) {
-      const p = lewCellXY(n.r, n.c), disp = n.label.replace(/\d/g, d => toSub(Number(d))), bw = Math.max(36, disp.length * 9.5 + 14);
-      const isO = /O/.test(n.label), isN = /N/.test(n.label), isHal = /Cl|Br|F|I/.test(n.label);
-      const stroke = isO ? '#f8fafc' : isN ? '#facc15' : isHal ? '#2dd4bf' : '#4ade80';
-      const fill = isO ? '#1e293b' : isN ? '#3b2f0b' : isHal ? '#0c3b36' : '#0f291e';
-      parts.push(`<rect x="${(p.x-bw/2).toFixed(1)}" y="${(p.y-15).toFixed(1)}" width="${bw.toFixed(1)}" height="30" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="2"/><text x="${p.x.toFixed(1)}" y="${(p.y+5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="800" font-family="ui-monospace, monospace" fill="#f8fafc">${disp}</text>`);
+      const p = lewCellXY(n.r, n.c), disp = n.label.replace(/\d/g, d => toSub(Number(d))), bw = Math.max(38, disp.length * 9.5 + 16);
+      const isO = /O/.test(n.label), isN = /N/.test(n.label), isHal = /Cl|Br|F|I/.test(n.label), isH = /^H\d*$/i.test(n.label);
+      const st = getLewisNodeValenceStatus(n);
+      const isSnap = padState.lewDragSnap && padState.lewDragSnap.r === n.r && padState.lewDragSnap.c === n.c;
+
+      let stroke = isO ? (isPaper ? '#dc2626' : '#f8fafc') : isN ? '#eab308' : isHal ? '#0d9488' : isH ? '#3b82f6' : (isPaper ? '#15803d' : '#4ade80');
+      if (st.over) stroke = '#ef4444';
+      else if (isSnap) stroke = '#38bdf8';
+
+      const fill = isPaper
+        ? (isO ? '#fef2f2' : isN ? '#fefce8' : isHal ? '#f0fdfa' : isH ? '#eff6ff' : '#f0fdf4')
+        : (isO ? '#1e293b' : isN ? '#3b2f0b' : isHal ? '#0c3b36' : isH ? '#172554' : '#0f291e');
+      const txtCol = isPaper ? '#0f172a' : '#f8fafc';
+
+      if (isSnap) {
+        parts.push(`<rect x="${(p.x-bw/2-4).toFixed(1)}" y="${(p.y-19).toFixed(1)}" width="${(bw+8).toFixed(1)}" height="38" rx="11" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3"/>`);
+      }
+      parts.push(`<rect x="${(p.x-bw/2).toFixed(1)}" y="${(p.y-15).toFixed(1)}" width="${bw.toFixed(1)}" height="30" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${st.over||isSnap?2.6:2}"/><text x="${p.x.toFixed(1)}" y="${(p.y+5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="800" font-family="ui-monospace, monospace" fill="${txtCol}">${disp}</text>`);
+      if (st.sat) {
+        parts.push(`<circle cx="${(p.x+bw/2-2).toFixed(1)}" cy="${(p.y-13).toFixed(1)}" r="4.5" fill="#10b981" stroke="${isPaper?'#fff':'#0f172a'}" stroke-width="1.2"/>`);
+      } else if (st.over) {
+        parts.push(`<circle cx="${(p.x+bw/2-2).toFixed(1)}" cy="${(p.y-13).toFixed(1)}" r="5" fill="#ef4444" stroke="${isPaper?'#fff':'#0f172a'}" stroke-width="1.2"/>`);
+      }
     }
-    parts.push('</g>'); svg.innerHTML = parts.join('');
+    parts.push('</g>');
+    svg.innerHTML = parts.join('');
   }
 
   function evaluateLewis() {
+    // Auto-commit any open inline input before evaluating so user never loses their last box
+    if (padState.lewEditCell) commitLewInput({ silent: true });
     if (!padState.lewNodes.size) return null;
+
     const nodes = [], edges = [], anchorOf = new Map();
     for (const gn of padState.lewNodes.values()) {
       const spec = expandGroupSpec(gn.label); if (!spec) return { error:`Invalid group "${gn.label}"` };
@@ -193,9 +481,26 @@
       anchorOf.set(gn.id, base + spec.anchor);
     }
     for (const e of padState.lewEdges.values()) if (anchorOf.has(e.a) && anchorOf.has(e.b)) edges.push([anchorOf.get(e.a), anchorOf.get(e.b), e.order]);
+
+    // Special valence allowance for Carbon Monoxide (C≡O → ⁻C≡O⁺)
+    if (nodes.length === 2 && edges.length === 1 && edges[0][2] === 3) {
+      const els = new Set([nodes[0].el, nodes[1].el]);
+      if (els.has('C') && els.has('O')) {
+        nodes.forEach(n => { if (n.el === 'C') { n.valence = 3; n.charge = -1; } else if (n.el === 'O') { n.valence = 3; n.charge = 1; } });
+      }
+    }
+
     const info = global.ChemRender.analyzeLayout({ nodes, edges }), getN = (id) => info.nodes.find(n => n.id === id);
-    if (!info.connected) return { error:`Groups aren’t all connected yet (${info.components} fragments)!`, close: true };
-    if (!info.allSatisfied) return { error:'Check your hydrogen counts or double/triple bonds — some atoms have open valence!', close: true };
+    if (!info.connected) return { error:`Groups aren’t all connected yet (${info.components} fragments) — drag box→box to bond!`, close: true };
+    if (!info.allSatisfied) {
+      // Pinpoint which group needs or has extra bonds
+      for (const gn of padState.lewNodes.values()) {
+        const st = getLewisNodeValenceStatus(gn);
+        if (st.over) return { error:`"${gn.label}" has too many bonds (${Math.abs(st.rem)} extra) — tap a bond to adjust!`, close: true };
+        if (st.rem > 0) return { error:`"${gn.label}" needs ${st.rem} more bond${st.rem>1?'s':''} (or more H's) — tap a bond for = / ≡!`, close: true };
+      }
+      return { error:'Check your hydrogen counts or double/triple bonds — some atoms have open valence!', close: true };
+    }
     return {
       info,
       name: global.ChemNomenclature ? global.ChemNomenclature.commonName(info, getN) : '',
@@ -204,12 +509,24 @@
   }
 
   function init() {
+    injectPadStyles();
     initHexLattice();
 
     const hexSvg = $('qHexSvg');
     if (hexSvg) {
       hexSvg.addEventListener('pointerdown', (ev) => {
-        ev.preventDefault(); const pt = hexSvgPt(hexSvg, ev), dot = findNearestHexDot(pt, 22); if (!dot) return;
+        ev.preventDefault(); const pt = hexSvgPt(hexSvg, ev), dot = findNearestHexDot(pt, 22);
+        if (!dot) {
+          const bk = hitHexBond(pt);
+          if (bk) {
+            hexPushUndo();
+            const ex = padState.hexEdges.get(bk);
+            if (padState.hexTool === 'ERASE' || ex.order >= 3) padState.hexEdges.delete(bk);
+            else ex.order += 1;
+            renderHexPad();
+          }
+          return;
+        }
         if (padState.hexTool === 'ERASE') { hexPushUndo(); padState.hexNodes.delete(dot.id); for (const [k, e] of padState.hexEdges.entries()) if (e.a===dot.id||e.b===dot.id) padState.hexEdges.delete(k); renderHexPad(); return; }
         if (padState.hexTool !== 'BOND') { hexPushUndo(); padState.hexNodes.set(dot.id, { el:padState.hexTool }); renderHexPad(); return; }
         padState.hexDragFrom = dot.id; padState.hexDragPt = pt; try { hexSvg.setPointerCapture(ev.pointerId); } catch (_) {} renderHexPad();
@@ -247,38 +564,170 @@
     const lewSvg = $('qLewSvg');
     if (lewSvg) {
       const lewPt = (ev) => { const r = lewSvg.getBoundingClientRect(); return { x:(ev.clientX-r.left)*(LEW_W/(r.width||1)), y:(ev.clientY-r.top)*(LEW_H/(r.height||1)) }; };
-      const hitLewCell = (pt) => { for (let r = 0; r < padState.lewRows; r++) for (let c = 0; c < padState.lewCols; c++) { const xy = lewCellXY(r, c); if (Math.hypot(pt.x - xy.x, pt.y - xy.y) <= 26) return { r, c }; } return null; };
+      const hitLewCell = (pt, radius = 30) => {
+        let best = null, bd = radius;
+        for (let r = 0; r < padState.lewRows; r++) for (let c = 0; c < padState.lewCols; c++) {
+          const xy = lewCellXY(r, c), d = Math.hypot(pt.x - xy.x, pt.y - xy.y);
+          if (d <= bd) { bd = d; best = { r, c }; }
+        }
+        return best;
+      };
+      const hitLewBond = (pt) => {
+        const byId = new Map(); for (const n of padState.lewNodes.values()) byId.set(n.id, n);
+        let best = null, bd = 12;
+        for (const [k, e] of padState.lewEdges.entries()) {
+          const a = byId.get(e.a), b = byId.get(e.b); if (!a || !b) continue;
+          const pa = lewCellXY(a.r, a.c), pb = lewCellXY(b.r, b.c);
+          const d = ptSegDist(pt.x, pt.y, pa.x, pa.y, pb.x, pb.y);
+          if (d < bd) { bd = d; best = k; }
+        }
+        return best;
+      };
+
       lewSvg.addEventListener('pointerdown', (ev) => {
-        ev.preventDefault(); const pt = lewPt(ev), cell = hitLewCell(pt); if (!cell) { hideLewInput(); return; }
+        ev.preventDefault();
+        // Auto-commit any open inline input smoothly before starting a new click/drag
+        if (padState.lewEditCell) commitLewInput({ silent: true });
+
+        const pt = lewPt(ev), cell = hitLewCell(pt, 28);
+        if (!cell) {
+          // Tap directly on a bond line to cycle 1 -> 2 -> 3 -> delete (or delete in ERASE mode)
+          const bk = hitLewBond(pt);
+          if (bk) {
+            lewPushUndo();
+            const ex = padState.lewEdges.get(bk);
+            if (padState.lewTool === 'ERASE' || ex.order >= 3) padState.lewEdges.delete(bk);
+            else ex.order += 1;
+            renderLewisGrid();
+          }
+          return;
+        }
+
         const k = `${cell.r},${cell.c}`, node = padState.lewNodes.get(k);
-        if (padState.lewTool === 'ERASE') { if (node) { lewPushUndo(); padState.lewNodes.delete(k); for (const [ek, e] of padState.lewEdges.entries()) if (e.a===node.id||e.b===node.id) padState.lewEdges.delete(ek); renderLewisGrid(); } return; }
-        if (node) { hideLewInput(); padState.lewDragFrom = node.id; padState.lewDragStart = pt; padState.lewDragPt = pt; padState.lewDragMoved = false; padState.lewDragNode = node; try { lewSvg.setPointerCapture(ev.pointerId); } catch (_) {} }
-        else { if (padState.lewTool === 'TYPE') openLewInput(cell.r, cell.c, null); else { lewPushUndo(); padState.lewNodes.set(k, { id:padState.lewNextId++, r:cell.r, c:cell.c, label:padState.lewTool }); renderLewisGrid(); } }
+        if (padState.lewTool === 'ERASE') {
+          if (node) {
+            lewPushUndo(); padState.lewNodes.delete(k);
+            for (const [ek, e] of padState.lewEdges.entries()) if (e.a===node.id||e.b===node.id) padState.lewEdges.delete(ek);
+            renderLewisGrid();
+          }
+          return;
+        }
+
+        if (node) {
+          padState.lewDragFrom = node.id;
+          padState.lewDragStart = pt;
+          padState.lewDragPt = pt;
+          padState.lewDragMoved = false;
+          padState.lewDragNode = node;
+          padState.lewDragSnap = null;
+          try { lewSvg.setPointerCapture(ev.pointerId); } catch (_) {}
+        } else {
+          if (padState.lewTool === 'TYPE') {
+            openLewInput(cell.r, cell.c, null);
+          } else {
+            lewPushUndo();
+            padState.lewNodes.set(k, { id:padState.lewNextId++, r:cell.r, c:cell.c, label:padState.lewTool });
+            renderLewisGrid();
+          }
+        }
       });
-      lewSvg.addEventListener('pointermove', (ev) => { if (padState.lewDragFrom === null) return; ev.preventDefault(); const pt = lewPt(ev); padState.lewDragPt = pt; if (!padState.lewDragMoved && Math.hypot(pt.x - padState.lewDragStart.x, pt.y - padState.lewDragStart.y) > 10) padState.lewDragMoved = true; if (padState.lewDragMoved) renderLewisGrid(); });
+
+      lewSvg.addEventListener('pointermove', (ev) => {
+        if (padState.lewDragFrom === null) return;
+        ev.preventDefault();
+        const pt = lewPt(ev);
+        padState.lewDragPt = pt;
+        if (!padState.lewDragMoved && Math.hypot(pt.x - padState.lewDragStart.x, pt.y - padState.lewDragStart.y) > 12) {
+          padState.lewDragMoved = true;
+        }
+        if (padState.lewDragMoved) {
+          const snap = hitLewCell(pt, 34);
+          padState.lewDragSnap = (snap && !(snap.r === padState.lewDragNode.r && snap.c === padState.lewDragNode.c)) ? snap : null;
+          renderLewisGrid();
+        }
+      });
+
       const endLew = (ev) => {
         if (padState.lewDragFrom === null) return;
-        const fromId = padState.lewDragFrom, moved = padState.lewDragMoved, srcNode = padState.lewDragNode; padState.lewDragFrom = null; padState.lewDragPt = null;
-        if (!moved) { openLewInput(srcNode.r, srcNode.c, srcNode); return; }
-        const cell = hitLewCell(lewPt(ev)), dst = cell ? padState.lewNodes.get(`${cell.r},${cell.c}`) : null;
-        if (dst && dst.id !== fromId) { lewPushUndo(); const a = Math.min(fromId, dst.id), b = Math.max(fromId, dst.id), ek = `${a}-${b}`, ex = padState.lewEdges.get(ek); if (!ex) padState.lewEdges.set(ek, { a, b, order:1 }); else if (ex.order < 3) ex.order += 1; else padState.lewEdges.delete(ek); }
-        renderLewisGrid();
+        const fromId = padState.lewDragFrom, moved = padState.lewDragMoved, srcNode = padState.lewDragNode;
+        const snap = padState.lewDragSnap || hitLewCell(lewPt(ev), 34);
+        padState.lewDragFrom = null; padState.lewDragPt = null; padState.lewDragSnap = null;
+
+        if (!moved) {
+          // Single tap on existing box: replace if another stamp tool is active, or open inline editor
+          if (padState.lewTool !== 'TYPE' && padState.lewTool !== 'ERASE' && srcNode.label !== padState.lewTool) {
+            lewPushUndo();
+            srcNode.label = padState.lewTool;
+            renderLewisGrid();
+          } else {
+            openLewInput(srcNode.r, srcNode.c, srcNode);
+          }
+          return;
+        }
+
+        if (snap && !(snap.r === srcNode.r && snap.c === srcNode.c)) {
+          const dk = `${snap.r},${snap.c}`;
+          const dst = padState.lewNodes.get(dk);
+          if (dst && dst.id !== fromId) {
+            lewPushUndo();
+            const a = Math.min(fromId, dst.id), b = Math.max(fromId, dst.id), ek = `${a}-${b}`, ex = padState.lewEdges.get(ek);
+            if (!ex) padState.lewEdges.set(ek, { a, b, order:1 });
+            else if (ex.order < 3) ex.order += 1;
+            else padState.lewEdges.delete(ek);
+            renderLewisGrid();
+          } else if (!dst) {
+            // Dragged to an empty dot -> create AND bond smoothly!
+            if (padState.lewTool !== 'TYPE' && padState.lewTool !== 'ERASE') {
+              lewPushUndo();
+              const newId = padState.lewNextId++;
+              padState.lewNodes.set(dk, { id: newId, r: snap.r, c: snap.c, label: padState.lewTool });
+              const a = Math.min(fromId, newId), b = Math.max(fromId, newId);
+              padState.lewEdges.set(`${a}-${b}`, { a, b, order: 1 });
+              renderLewisGrid();
+            } else {
+              // In TYPE mode: open inline input on the target cell and auto-bond on commit
+              const guess = /C/.test(srcNode.label) ? 'CH2' : 'C';
+              renderLewisGrid();
+              openLewInput(snap.r, snap.c, null, { autoBondFromId: fromId, prefill: guess });
+            }
+          }
+        } else {
+          renderLewisGrid();
+        }
       };
+
       lewSvg.addEventListener('pointerup', endLew);
       lewSvg.addEventListener('pointercancel', endLew);
     }
 
-    $('qLewTools').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ltool]'); if (!b) return; padState.lewTool = b.dataset.ltool; syncLewToolBtns(); });
-    $('qLewOkBtn').addEventListener('click', commitLewInput);
-    $('qLewInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitLewInput(); } else if (e.key === 'Escape') hideLewInput(); });
+    $('qLewTools').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-ltool]'); if (!b) return;
+      if (padState.lewEditCell) commitLewInput({ silent: true });
+      padState.lewTool = b.dataset.ltool;
+      syncLewToolBtns();
+    });
+    $('qLewOkBtn').addEventListener('click', () => commitLewInput());
+    $('qLewInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitLewInput(); }
+      else if (e.key === 'Tab') { e.preventDefault(); commitLewInput({ advanceRight: true }); }
+      else if (e.key === 'Escape') { e.preventDefault(); hideLewInput(); renderLewisGrid(); }
+    });
     $('qLewUndoBtn').addEventListener('click', lewDoUndo);
     $('qLewClearBtn').addEventListener('click', lewClear);
+
+    // Re-render Lewis grid smoothly whenever Light/Dark theme toggles
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      new MutationObserver(() => {
+        if ($('qLewSvg')) renderLewisGrid();
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
 
     syncHexToolBtns(); syncLewToolBtns();
   }
 
   global.ChemQuizPads = {
     init, hexClear, lewClear, evaluateHex, evaluateLewis,
-    version: '1.0.0'
+    renderLewisGrid, renderHexPad,
+    version: '1.1.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

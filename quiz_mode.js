@@ -1,9 +1,11 @@
 /**
- * quiz_mode.js v2.5 — Slim Split-Screen Quiz Controller
- * New in v2.5:
- *  - Preserves exact cis/trans stereochemistry coordinates while using overlap-free radial H layout for all other Lewis structures
- *  - Displays daily-life icon & usage tag on correct answers
- *  - Uses quiz_data.js (ChemQuizData), quiz_pads.js (ChemQuizPads), and svg_renderer.js (ChemRender)
+ * quiz_mode.js v2.6 — Slim Split-Screen Quiz Controller
+ * New in v2.6:
+ *  - Filters Lewis Grid questions to 2–6 heavy-atom acyclic structures that fit smoothly
+ *  - More forgiving Lewis/Skeletal grading (matches IUPAC, common names, aliases & condensed match)
+ *  - Native Thai compound name matching (item.th) in Compound Naming questions
+ *  - Live theme re-rendering for Skeletal, Lewis & Pick-Picture SVGs when toggling Dark/Paper
+ *  - Preserves exact cis/trans stereochemistry coordinates while using straight-chain Full C&H
  */
 (function (global) {
   'use strict';
@@ -29,6 +31,20 @@
   function normText(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[–—]/g, '-').trim(); }
   function stripSubs(s) { return String(s || '').replace(/[₀-₉]/g, c => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(c))); }
   function escHtml(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  function thaiAliases(thStr) {
+    if (!thStr) return [];
+    const out = new Set([String(thStr).trim()]);
+    String(thStr).split(/[\/,;]|หรือ/).forEach(part => {
+      const c = part.trim();
+      if (c) out.add(c);
+      const noP = c.replace(/\([^)]*\)/g, '').trim();
+      if (noP) out.add(noP);
+      const inP = c.match(/\(([^)]+)\)/);
+      if (inP && inP[1]) out.add(inP[1].trim());
+    });
+    return [...out].filter(Boolean);
+  }
 
   function levenshtein(a, b) {
     const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
@@ -65,8 +81,61 @@
     return global.ChemRender.renderLayoutSVG(layout, {
       width: w, height: h, style: mode === 'lewis' ? 'lewis' : 'ring',
       preserveCoords,
-      bgPill: isPaper ? '#ffffff' : '#070d19', maxScale: 30
+      bgPill: isPaper ? '#ffffff' : '#0f172a', maxScale: mode === 'lewis' ? 34 : 30
     });
+  }
+
+  function buildQuestionVisualHTML(cur) {
+    if (!cur || !cur.visualSpec) return '';
+    const v = cur.visualSpec;
+    if (v.kind === 'svg') return renderSVG(v.layout, v.w, v.h, v.mode, !!v.preserveCoords);
+    return v.html || '';
+  }
+
+  function refreshTheme() {
+    const cur = qState.current;
+    if (!cur) return;
+    if (cur.visualSpec && cur.visualSpec.kind === 'svg') {
+      const fresh = buildQuestionVisualHTML(cur);
+      qState.origVisualHTML = fresh;
+      const box = $('qsQuestionVisual');
+      if (box && !cur.revealedVisual) box.innerHTML = fresh;
+      else if (box && cur.revealedVisual) {
+        box.innerHTML = renderSVG(cur.targetLayout, cur.type === 'lewis_grid' ? 260 : 240, cur.type === 'lewis_grid' ? 130 : 120, cur.type === 'lewis_grid' ? 'lewis' : 'skeletal');
+      }
+    }
+    if (cur.type === 'choices' && cur.sub === 'pick_picture' && cur.cards) {
+      document.querySelectorAll('#qChoicesGrid .qs-choice').forEach((btn, i) => {
+        if (cur.cards[i] && cur.cards[i].lay) {
+          btn.innerHTML = `${renderSVG(cur.cards[i].lay, 170, 88, 'skeletal')}<span class="hint-text" style="font-size:10px;">${String.fromCharCode(65 + i)}</span>`;
+        }
+      });
+    }
+    if (global.ChemQuizPads && global.ChemQuizPads.renderLewisGrid) global.ChemQuizPads.renderLewisGrid();
+  }
+
+  function matchesTargetStructure(res, cur) {
+    if (!res || !cur) return false;
+    const resName = normText(res.name);
+    const validNames = [cur.targetIUPAC, cur.item && cur.item.iupac, cur.item && cur.item.display, ...(cur.item && cur.item.aliases ? cur.item.aliases : [])]
+      .filter(Boolean)
+      .map(normText);
+
+    if (resName && validNames.some(v => v === resName || resName.includes(v) || (cur.item && cur.item.iupac && v.includes(resName) && resName.length >= 3))) {
+      return true;
+    }
+
+    // Fallback: compare condensed formula + ring count + bond orders if exact same molecular formula
+    if (res.formula && cur.targetMol && res.formula === cur.targetMol && res.info && cur.targetInfo) {
+      if (res.info.rings === cur.targetInfo.rings && res.info.activeEdges.length === cur.targetInfo.activeEdges.length) {
+        const resCond = qState.bridge && qState.bridge.computeCondensedForLayout
+          ? normText(stripSubs(qState.bridge.computeCondensedForLayout({ nodes: res.info.nodes, edges: res.info.activeEdges })))
+          : '';
+        const tgtCond = normText(stripSubs(cur.targetCond || ''));
+        if (resCond && tgtCond && resCond === tgtCond) return true;
+      }
+    }
+    return false;
   }
 
   /* --- 3-STACK WRONG ANSWER BANNER --- */
@@ -99,9 +168,10 @@
   function retryCurrentQuestion() {
     const cur = qState.current; if (!cur || qState.gameOver) return;
     closeConfirmBanner(); clearWrongHistory();
-    qState.attempts = 0; qState.hintStep = 0; qState.selectedChoice = null; cur.isReplay = true;
+    qState.attempts = 0; qState.hintStep = 0; qState.selectedChoice = null; cur.isReplay = true; cur.revealedVisual = false;
     setNextEnabled(false);
-    if (qState.origVisualHTML) $('qsQuestionVisual').innerHTML = qState.origVisualHTML;
+    const freshHTML = buildQuestionVisualHTML(cur) || qState.origVisualHTML;
+    if (freshHTML) $('qsQuestionVisual').innerHTML = freshHTML;
     const hb = $('qsHintBanner'); if (hb) { hb.classList.remove('show'); hb.innerHTML = ''; }
     $('qsFeedback').textContent = '↺ Question reset — ready to try again!';
     $('qsFeedback').style.color = '#7dd3fc';
@@ -133,7 +203,7 @@
       const hasDbl = cur.targetInfo.activeEdges.some(e => e.order === 2), hasTrp = cur.targetInfo.activeEdges.some(e => e.order === 3);
       msg = qState.hintStep === 1 ? `💡 Hint 1: Draw <b>${cur.targetC} Carbon</b> vertices${cur.targetInfo.rings ? ` + ${cur.targetInfo.rings} ring` : ''}${hets.length ? ` + heteroatom(s): <b>${hets.join(', ')}</b>` : ' (hydrocarbon only)'}.` : `💡 Hint 2: ${hasTrp?'Has a C≡C triple bond! ':hasDbl?'Has a double bond (=)! ':'All single bonds! '}Condensed: <code>${cur.targetCond}</code>.`;
     } else if (cur.type === 'lewis_grid') {
-      msg = qState.hintStep === 1 ? `💡 Hint 1: Split <code>${cur.targetCond}</code> into group boxes (<code>H3C</code>, <code>CH2</code>, <code>OH</code>, <code>COOH</code>) &amp; drag to bond.` : `💡 Hint 2: Formula must equal <b>${cur.targetMol}</b> (${cur.targetC} Carbons).`;
+      msg = qState.hintStep === 1 ? `💡 Hint 1: Build <code>${cur.targetCond}</code> — tap any dot to pick/type a group, drag to the next dot to bond, and tap a bond line for <code>=</code> or <code>≡</code>.` : `💡 Hint 2: Formula must equal <b>${cur.targetMol}</b> (${cur.targetC} Carbon${cur.targetC===1?'':'s'}). Green dots on boxes mean full valence!`;
     } else if (cur.type === 'choices') {
       if (cur.sub === 'cis_trans') msg = `💡 Hint: Check BOTH C=C carbons — two identical groups on either carbon means NO cis/trans! Otherwise: same side = cis, opposite = trans.`;
       else if (cur.sub === 'is_organic') msg = `💡 Hint: Carbon backbones are organic EXCEPT CO, CO₂, carbonates (CO₃²⁻), and cyanides (CN⁻), which are inorganic!`;
@@ -177,6 +247,19 @@
     (global.CUSTOM_COMPOUNDS || []).forEach(add);
     qd().CORE_POOL.forEach(add);
     return qState.category === 'ALL' ? out : out.filter(x => x.tag === qState.category);
+  }
+  function getLewisFriendlyPool(pool) {
+    const out = pool.filter(x => {
+      if (x.build.startsWith('benzene:') || x.build.startsWith('direct:')) return false;
+      if (x._lewOk === undefined && global.ChemBuilder) {
+        const lay = global.ChemBuilder.buildFromSpec(x.build);
+        const heavyCnt = lay && lay.nodes ? lay.nodes.filter(n => n.el !== 'H').length : 99;
+        const info = lay ? global.ChemRender.analyzeLayout(lay) : null;
+        x._lewOk = !!(info && info.rings === 0 && heavyCnt >= 2 && heavyCnt <= 6);
+      }
+      return x._lewOk !== false;
+    });
+    return out.length ? out : pool;
   }
   function pickWeighted(pool) {
     if (!pool.length) return qd().CORE_POOL[0];
@@ -235,42 +318,47 @@
       const sub = ['cis_trans', 'is_organic', 'is_hydrocarbon', 'pick_picture', 'pick_name'][Math.floor(Math.random() * 5)];
       if (sub === 'cis_trans') {
         const t = pickRand(D.CIS_TRANS_TRIVIA), lay = global.ChemBuilder.buildFromSpec(t.spec);
-        qState.current = { type:'choices', sub, ans:t.ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Cis / Trans', opts:['cis (Z) Isomer', 'trans (E) Isomer', 'Cannot have cis/trans'] };
+        const visualSpec = { kind:'svg', layout:lay, w:280, h:135, mode:'lewis', preserveCoords:true };
+        qState.current = { type:'choices', sub, ans:t.ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Cis / Trans', opts:['cis (Z) Isomer', 'trans (E) Isomer', 'Cannot have cis/trans'], visualSpec };
         $('qsTypePill').innerHTML = '☑️ Choice • Cis / Trans <span class="th-lbl">ไอโซเมอร์ซิส-ทรานส์</span>';
         $('qsQuestionText').innerHTML = `Classify this alkene: is it <b>cis (Z)</b>, <b>trans (E)</b>, or <b>cannot have cis/trans</b>? <span class="th-lbl">(เป็นซิส ทรานส์ หรือไม่มีไอโซเมอร์เรขาคณิต?)</span>`;
-        $('qsQuestionVisual').innerHTML = renderSVG(lay, 280, 135, 'lewis', true);
+        $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
         $('qChoicesGrid').innerHTML = qState.current.opts.map((o, i) => `<button class="qs-choice" data-qc="${i}"><b>${o}</b></button>`).join('');
       } else if (sub === 'is_organic') {
         const t = pickRand(D.ORGANIC_TRIVIA), ans = t.isOrg ? 'Yes — Organic Compound' : 'No — Inorganic Compound', lay = t.build ? global.ChemBuilder.buildFromSpec(t.build) : null;
-        qState.current = { type:'choices', sub, ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Organic Trivia', opts:['Yes — Organic Compound', 'No — Inorganic Compound'] };
+        const visualSpec = lay ? { kind:'svg', layout:lay, w:240, h:120, mode:'lewis', preserveCoords:false } : { kind:'html', html:`<div class="qs-big-formula">${t.formula}</div>` };
+        qState.current = { type:'choices', sub, ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Organic Trivia', opts:['Yes — Organic Compound', 'No — Inorganic Compound'], visualSpec };
         $('qsTypePill').innerHTML = '☑️ Choice • Organic vs Inorganic <span class="th-lbl">สารอินทรีย์หรือไม่?</span>';
         $('qsQuestionText').innerHTML = `Is <b>${t.name}</b> (<code style="color:var(--accent);">${t.formula}</code>) an <b>Organic Compound</b>? <span class="th-lbl">(${t.th} เป็นสารประกอบอินทรีย์หรือไม่?)</span>`;
-        $('qsQuestionVisual').innerHTML = lay ? renderSVG(lay, 240, 120, 'lewis') : `<div class="qs-big-formula">${t.formula}</div>`;
+        $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
         $('qChoicesGrid').innerHTML = qState.current.opts.map((o, i) => `<button class="qs-choice" data-qc="${i}"><b>${o}</b></button>`).join('');
       } else if (sub === 'is_hydrocarbon') {
         const t = pickRand(D.HYDROCARBON_TRIVIA), ans = t.isHC ? 'Yes — Hydrocarbon (C & H only)' : 'No — Not a Hydrocarbon', lay = global.ChemBuilder.buildFromSpec(t.build);
-        qState.current = { type:'choices', sub, ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Hydrocarbons', opts:['Yes — Hydrocarbon (C & H only)', 'No — Not a Hydrocarbon'] };
+        const visualSpec = { kind:'svg', layout:lay, w:240, h:120, mode:'skeletal', preserveCoords:false };
+        qState.current = { type:'choices', sub, ans, exp:t.exp, key:t.name.toLowerCase(), tag:'Hydrocarbons', opts:['Yes — Hydrocarbon (C & H only)', 'No — Not a Hydrocarbon'], visualSpec };
         $('qsTypePill').innerHTML = '☑️ Choice • Hydrocarbon Check <span class="th-lbl">สารไฮโดรคาร์บอนหรือไม่?</span>';
         $('qsQuestionText').innerHTML = `Is <b>${t.name}</b> (<code style="color:var(--accent);">${t.formula}</code>) a <b>Hydrocarbon</b>? <span class="th-lbl">(${t.th} เป็นสารประกอบไฮโดรคาร์บอนหรือไม่?)</span>`;
-        $('qsQuestionVisual').innerHTML = renderSVG(lay, 240, 120, 'skeletal');
+        $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
         $('qChoicesGrid').innerHTML = qState.current.opts.map((o, i) => `<button class="qs-choice" data-qc="${i}"><b>${o}</b></button>`).join('');
       } else if (sub === 'pick_picture') {
         const item = pickWeighted(pool), lay = global.ChemBuilder.buildFromSpec(item.build);
         const dists = pool.filter(x => x.iupac !== item.iupac).sort(() => Math.random() - 0.5).slice(0, 3);
         const cards = [{ item, lay, ok:true }, ...dists.map(d => ({ item:d, lay:global.ChemBuilder.buildFromSpec(d.build), ok:false }))].filter(c => c.lay).sort(() => Math.random() - 0.5);
-        qState.current = { type:'choices', sub, item, cards, key:item.iupac.toLowerCase(), tag:item.tag, ans:item.iupac, exp:`Matched ${item.iupac}${item.display ? ` (${item.display})` : ''}` };
+        const visualSpec = { kind:'html', html:`<div class="qs-big-formula">${item.icon ? item.icon + ' ' : ''}${item.iupac}${item.th?`<div class="th-lbl" style="display:block;font-size:13px;margin-top:4px;">${item.th}</div>`:''}</div>` };
+        qState.current = { type:'choices', sub, item, cards, key:item.iupac.toLowerCase(), tag:item.tag, ans:item.iupac, exp:`Matched ${item.iupac}${item.display ? ` (${item.display})` : ''}`, visualSpec };
         $('qsTypePill').innerHTML = '☑️ Choice • Match Picture <span class="th-lbl">จับคู่สูตรแบบเส้นและมุม</span>';
         $('qsQuestionText').innerHTML = `Select the skeletal picture for <b>${item.iupac}</b>${item.display ? ` <span style="color:var(--amber);">(${item.display})</span>` : ''}:`;
-        $('qsQuestionVisual').innerHTML = `<div class="qs-big-formula">${item.icon ? item.icon + ' ' : ''}${item.iupac}${item.th?`<div class="th-lbl" style="display:block;font-size:13px;margin-top:4px;">${item.th}</div>`:''}</div>`;
+        $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
         $('qChoicesGrid').innerHTML = cards.map((c, i) => `<button class="qs-choice" data-qc="${i}">${renderSVG(c.lay, 170, 88, 'skeletal')}<span class="hint-text" style="font-size:10px;">${String.fromCharCode(65+i)}</span></button>`).join('');
       } else {
         const item = pickWeighted(pool), lay = global.ChemBuilder.buildFromSpec(item.build);
         const dists = pool.filter(x => x.iupac !== item.iupac).sort(() => Math.random() - 0.5).slice(0, 3);
         const cards = [{ item, ok:true }, ...dists.map(d => ({ item:d, ok:false }))].sort(() => Math.random() - 0.5);
-        qState.current = { type:'choices', sub, item, cards, key:item.iupac.toLowerCase(), tag:item.tag, ans:item.iupac, exp:`This structure is ${item.iupac}${item.display ? ` (${item.display})` : ''}` };
+        const visualSpec = { kind:'svg', layout:lay, w:250, h:130, mode:Math.random()<0.5 ? 'skeletal' : 'lewis', preserveCoords:false };
+        qState.current = { type:'choices', sub, item, cards, key:item.iupac.toLowerCase(), tag:item.tag, ans:item.iupac, exp:`This structure is ${item.iupac}${item.display ? ` (${item.display})` : ''}`, visualSpec };
         $('qsTypePill').innerHTML = '☑️ Choice • Identify Compound <span class="th-lbl">เลือกชื่อสารให้ถูกต้อง</span>';
         $('qsQuestionText').innerHTML = `Which compound matches this structure? <span class="th-lbl">(สารโครงสร้างนี้คือสารใด?)</span>`;
-        $('qsQuestionVisual').innerHTML = renderSVG(lay, 250, 130, Math.random()<0.5 ? 'skeletal' : 'lewis');
+        $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
         $('qChoicesGrid').innerHTML = cards.map((c, i) => `<button class="qs-choice" data-qc="${i}"><b>${c.item.iupac}</b>${c.item.display?`<small style="color:var(--muted);">${c.item.display}</small>`:''}</button>`).join('');
       }
       qState.origVisualHTML = $('qsQuestionVisual').innerHTML; updateScoreUI(); renderMasteryBar(); return;
@@ -284,15 +372,16 @@
       const targetInfo = global.ChemRender.analyzeLayout(targetLayout), getN = (id) => targetInfo.nodes.find(n => n.id === id);
       const targetIUPAC = global.ChemNomenclature ? global.ChemNomenclature.commonName(targetInfo, getN) : item.iupac;
       const targetMol = global.ChemNomenclature ? global.ChemNomenclature.molecularFormula(targetInfo.nodes) : '';
-      qState.current = { type:'condensed_type', item, targetLayout, targetInfo, targetIUPAC, targetMol, targetCond:item.bracket, targetC:targetInfo.nodes.filter(n=>n.el==='C').length, key:item.iupac.toLowerCase(), tag:item.tag };
+      const visualSpec = { kind:'svg', layout:targetLayout, w:280, h:135, mode:Math.random()<0.65 ? 'skeletal' : 'lewis', preserveCoords:false };
+      qState.current = { type:'condensed_type', item, targetLayout, targetInfo, targetIUPAC, targetMol, targetCond:item.bracket, targetC:targetInfo.nodes.filter(n=>n.el==='C').length, key:item.iupac.toLowerCase(), tag:item.tag, visualSpec };
       $('qsTypePill').innerHTML = '( ) Bracket / Condensed Form <span class="th-lbl">สูตรโครงสร้างแบบย่อ</span>';
       $('qsQuestionText').innerHTML = `Write the <b>Bracket / Condensed Formula</b> for <b>${item.iupac}</b> <span class="th-lbl">(${item.th || 'เขียนสูตรโครงสร้างแบบย่อ'})</span>:`;
-      $('qsQuestionVisual').innerHTML = renderSVG(targetLayout, 280, 135, Math.random()<0.65 ? 'skeletal' : 'lewis');
+      $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
       qState.origVisualHTML = $('qsQuestionVisual').innerHTML; updateScoreUI(); renderMasteryBar(); return;
     }
 
-    const fPool = qType === 'lewis_grid' ? pool.filter(x => !x.build.startsWith('benzene:') && !x.build.startsWith('direct:')) : pool;
-    const item = pickWeighted(fPool.length ? fPool : pool), targetLayout = global.ChemBuilder.buildFromSpec(item.build);
+    const fPool = qType === 'lewis_grid' ? getLewisFriendlyPool(pool) : pool;
+    const item = pickWeighted(fPool), targetLayout = global.ChemBuilder.buildFromSpec(item.build);
     if (!targetLayout) return;
     const targetInfo = global.ChemRender.analyzeLayout(targetLayout), getN = (id) => targetInfo.nodes.find(n => n.id === id);
     const targetIUPAC = global.ChemNomenclature ? global.ChemNomenclature.commonName(targetInfo, getN) : item.iupac;
@@ -303,20 +392,23 @@
     if (qType === 'naming') {
       showAnswerBox('naming');
       const askFormula = Math.random() < 0.25; qState.current.askFormula = askFormula;
+      qState.current.visualSpec = { kind:'svg', layout:targetLayout, w:260, h:130, mode:Math.random()<0.55 ? 'skeletal' : 'lewis', preserveCoords:false };
       $('qsTypePill').innerHTML = askFormula ? '🏷️ Molecular Formula <span class="th-lbl">สูตรโมเลกุล</span>' : '🏷️ Compound Naming <span class="th-lbl">การเรียกชื่อสาร</span>';
-      $('qsQuestionVisual').innerHTML = renderSVG(targetLayout, 260, 130, Math.random()<0.55 ? 'skeletal' : 'lewis');
+      $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
       if (askFormula) { $('qsQuestionText').innerHTML = `Type the <b>Molecular Formula</b> (e.g. <code>C2H6O</code>): <span class="th-lbl">(พิมพ์สูตรโมเลกุล)</span>`; $('qNameInput').placeholder = 'Molecular formula…'; $('qCommonInput').style.display = 'none'; }
-      else { $('qsQuestionText').innerHTML = `Type the <b>IUPAC Name</b>${item.display ? ' (or Common / Plastic / Oil Name)' : ''}: <span class="th-lbl">(พิมพ์ชื่อ IUPAC หรือชื่อสามัญ)</span>`; $('qNameInput').placeholder = 'IUPAC name…'; $('qCommonInput').style.display = item.display ? 'block' : 'none'; }
+      else { $('qsQuestionText').innerHTML = `Type the <b>IUPAC Name</b>${item.display ? ' (or Common / Thai / Plastic / Oil Name)' : ' (EN or ไทย)'}: <span class="th-lbl">(พิมพ์ชื่อ IUPAC ชื่อสามัญ หรือชื่อภาษาไทย)</span>`; $('qNameInput').placeholder = 'IUPAC name / ชื่อไทย…'; $('qCommonInput').style.display = item.display ? 'block' : 'none'; }
     } else if (qType === 'skeletal_draw') {
       showAnswerBox('skeletal_draw'); if (global.ChemQuizPads) global.ChemQuizPads.hexClear();
+      qState.current.visualSpec = { kind:'html', html:`<div class="qs-big-formula">${targetCond} &nbsp;•&nbsp; ${targetMol}</div>` };
       $('qsTypePill').innerHTML = '✏️ Draw Skeletal <span class="th-lbl">วาดสูตรแบบเส้นและมุม</span>';
       $('qsQuestionText').innerHTML = `Sketch the <b>Skeletal Structure</b> for: <b>${item.icon ? item.icon + ' ' : ''}${item.iupac}</b>${item.display ? ` <span style="color:var(--amber);">(${item.display})</span>` : ''}${item.th ? ` <span class="th-lbl">(${item.th})</span>` : ''}`;
-      $('qsQuestionVisual').innerHTML = `<div class="qs-big-formula">${targetCond} &nbsp;•&nbsp; ${targetMol}</div>`;
+      $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
     } else if (qType === 'lewis_grid') {
       showAnswerBox('lewis_grid'); if (global.ChemQuizPads) global.ChemQuizPads.lewClear();
+      qState.current.visualSpec = { kind:'svg', layout:targetLayout, w:240, h:115, mode:'skeletal', preserveCoords:false };
       $('qsTypePill').innerHTML = '🧪 Draw Lewis / Group Chain <span class="th-lbl">สูตรแบบเส้นพันธะ</span>';
-      $('qsQuestionText').innerHTML = `Build the <b>Lewis / Group Structure</b> for <b>${item.icon ? item.icon + ' ' : ''}${item.iupac}</b>${item.display ? ` <span style="color:var(--amber);">(${item.display})</span>` : ''} — tap dots for groups &amp; drag to bond!`;
-      $('qsQuestionVisual').innerHTML = renderSVG(targetLayout, 240, 115, 'skeletal');
+      $('qsQuestionText').innerHTML = `Build <b>${item.icon ? item.icon + ' ' : ''}${item.iupac}</b>${item.display ? ` <span style="color:var(--amber);">(${item.display})</span>` : ''} — tap dot to pick/type, drag box→dot to chain, tap bond for <b>= / ≡</b>!`;
+      $('qsQuestionVisual').innerHTML = buildQuestionVisualHTML(qState.current);
     }
     qState.origVisualHTML = $('qsQuestionVisual').innerHTML; updateScoreUI(); renderMasteryBar();
   }
@@ -346,11 +438,12 @@
         if (ok) detail = `(${cur.targetMol} — ${cur.targetIUPAC})`;
         else { const dym = findClosestSuggestion(raw1, [stripSubs(cur.targetMol)], 3); isClose = !!dym || isFormulaClose(g1, cur.targetMol); pushWrongHistory(raw1, dym ? dym.suggestion : null, 'qNameInput'); detail = isClose ? 'Check your H or heteroatom count!' : ''; }
       } else {
-        const valid = [cur.item.iupac, cur.item.display, ...(cur.item.aliases || []), cur.targetIUPAC].filter(Boolean), validNorm = valid.map(normText);
+        const valid = [cur.item.iupac, cur.item.display, ...(cur.item.aliases || []), ...thaiAliases(cur.item.th), cur.targetIUPAC].filter(Boolean);
+        const validNorm = valid.map(normText);
         const m1 = g1.length >= 2 && validNorm.some(v => v === g1 || v.includes(g1) || g1.includes(normText(cur.item.iupac)));
-        const m2 = !g2 || validNorm.some(v => v.includes(g2));
+        const m2 = !g2 || validNorm.some(v => v === g2 || v.includes(g2));
         ok = m1 && m2;
-        if (ok) detail = `(${cur.targetIUPAC})`;
+        if (ok) detail = `(${cur.targetIUPAC}${cur.item.th ? ` • 🇹🇭 ${cur.item.th}` : ''})`;
         else { const dym = findClosestSuggestion(raw1, valid, 3); isClose = !!dym || (m1 && !m2); pushWrongHistory(raw1 || raw2, dym ? dym.suggestion : null, 'qNameInput'); detail = (m1 && !m2) ? 'IUPAC name looks right — check common name!' : isClose ? 'Just a few letters off!' : ''; }
       }
     } else if (cur.type === 'condensed_type') {
@@ -374,7 +467,7 @@
       if (res.error) { isClose = !!res.close; detail = res.error; }
       else if (!res.info.connected) { isClose = true; detail = 'Connect all fragments into one molecule!'; }
       else {
-        ok = normText(res.name) === normText(cur.targetIUPAC) || normText(res.name).includes(normText(cur.item.iupac));
+        ok = matchesTargetStructure(res, cur);
         if (ok) detail = `Detected ${res.name}!`;
         else { const dC = res.info.nodes.filter(n=>n.el==='C').length; isClose = (res.formula === cur.targetMol) || Math.abs(dC - cur.targetC) <= 1; detail = res.formula === cur.targetMol ? `Right formula (${res.formula}), but you drew an isomer (${res.name})!` : isClose ? `You drew ${res.name} (${res.formula}) — check bond order or branch!` : `You drew ${res.name} (${res.formula}).`; }
       }
@@ -383,7 +476,7 @@
       if (!res) { $('qsFeedback').textContent = 'Tap dots to add groups (CH3, CH2, OH) & drag to bond!'; $('qsFeedback').style.color = '#fbbf24'; return; }
       if (res.error) { isClose = !!res.close; detail = res.error; }
       else {
-        ok = normText(res.name) === normText(cur.targetIUPAC) || normText(res.name).includes(normText(cur.item.iupac));
+        ok = matchesTargetStructure(res, cur);
         if (ok) detail = `Detected ${res.name}!`;
         else { const dC = res.info.nodes.filter(n=>n.el==='C').length; isClose = (res.formula === cur.targetMol) || Math.abs(dC - cur.targetC) <= 1; detail = res.formula === cur.targetMol ? `Same formula (${res.formula}) — that’s an isomer (${res.name})!` : isClose ? `You built ${res.name} (${res.formula}) — almost matching!` : `Your grid forms ${res.name} (${res.formula}).`; }
       }
@@ -420,8 +513,8 @@
       else document.querySelectorAll('#qChoicesGrid .qs-choice').forEach((b, i) => { if (cur.opts[i] === cur.ans) b.classList.add('correct'); });
       $('qsFeedback').textContent = `👁️ Answer: ${cur.ans} — ${cur.exp}`;
     } else if (cur.type === 'condensed_type') { $('qCondInput').value = cur.item.bracket; $('qsFeedback').textContent = `👁️ Answer: ${cur.item.bracket} (${cur.item.iupac} • ${cur.targetMol})`; }
-    else if (cur.type === 'skeletal_draw') { $('qsQuestionVisual').innerHTML = renderSVG(cur.targetLayout, 240, 120, 'skeletal'); $('qsFeedback').textContent = `👁️ Reference skeletal structure shown above (${cur.targetIUPAC}).`; }
-    else if (cur.type === 'lewis_grid') { $('qsQuestionVisual').innerHTML = renderSVG(cur.targetLayout, 260, 130, 'lewis'); $('qsFeedback').textContent = `👁️ Reference Lewis structure shown above (${cur.targetCond}).`; }
+    else if (cur.type === 'skeletal_draw') { cur.revealedVisual = true; $('qsQuestionVisual').innerHTML = renderSVG(cur.targetLayout, 240, 120, 'skeletal'); $('qsFeedback').textContent = `👁️ Reference skeletal structure shown above (${cur.targetIUPAC}).`; }
+    else if (cur.type === 'lewis_grid') { cur.revealedVisual = true; $('qsQuestionVisual').innerHTML = renderSVG(cur.targetLayout, 260, 130, 'lewis'); $('qsFeedback').textContent = `👁️ Reference Lewis structure shown above (${cur.targetCond}).`; }
     else $('qsFeedback').textContent = `👁️ Answer: ${cur.targetIUPAC} • ${cur.targetMol} • ${cur.targetCond}`;
     $('qsFeedback').style.color = '#fde68a';
   }
@@ -489,6 +582,18 @@
       document.querySelectorAll('#qChoicesGrid .qs-choice').forEach((b, i) => b.classList.toggle('selected', i === qState.selectedChoice));
     });
 
+    // Re-render current question SVGs immediately when Paper/Dark theme toggles
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          refreshTheme();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+
     syncTypeToggles(); setNextEnabled(false);
   }
 
@@ -499,8 +604,9 @@
     stop: stopTimer,
     setGameMode,
     renderSubbarHTML,
+    refreshTheme,
     setCategory(c) { qState.category = c; nextQuestion(); },
     resetMastery() { if (global.ChemStorage) global.ChemStorage.setMastery({}); renderMasteryBar(); },
-    version: '2.5.0'
+    version: '2.6.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

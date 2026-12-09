@@ -1,41 +1,54 @@
-/* tutorial_hand.js — First-time demo hand guide + on-demand Hint animation */
-(function(global) {
+/**
+ * tutorial_hand.js v1.1 — First-time demo hand guide + on-demand Hint animation
+ * Standalone helper with optional bridge to ChemUI when loaded.
+ */
+(function (global) {
   'use strict';
-  
+
   const STORAGE_KEY = 'valence_first_demo_guided_v1';
-  
+
   let layer = null;
   let trailLine = null;
   let startRing = null;
   let endRing = null;
   let handWrap = null;
   let labelEl = null;
-  
+
   let active = false;
   let isFirstDemoSession = false;
   let currentFrom = null;
   let currentTo = null;
-  let currentLabel = '';
+  let currentOptions = {};
+  let delayTimer = null;
   let idleRetryTimer = null;
-  
+  let autoHideTimer = null;
+
+  const hasUI = () => !!(global.ChemUI && typeof global.ChemUI.showHand === 'function');
+
   function hasSeenFirstDemo() {
+    if (global.ChemUI && typeof global.ChemUI.hasCompletedFirstDemo === 'function') {
+      return global.ChemUI.hasCompletedFirstDemo();
+    }
     try {
       return localStorage.getItem(STORAGE_KEY) === '1';
     } catch (_) {
       return false;
     }
   }
-  
+
   function markFirstDemoDone() {
     isFirstDemoSession = false;
+    if (global.ChemUI && typeof global.ChemUI.markFirstDemoDone === 'function') {
+      global.ChemUI.markFirstDemoDone();
+    }
     try {
       localStorage.setItem(STORAGE_KEY, '1');
     } catch (_) {}
   }
-  
+
   function ensureLayer() {
     if (layer) return layer;
-    
+
     layer = document.createElement('div');
     layer.className = 'tut-hand-layer';
     layer.setAttribute('aria-hidden', 'true');
@@ -54,40 +67,32 @@
         </svg>
       </div>
     `;
-    
+
     document.body.appendChild(layer);
     trailLine = layer.querySelector('.tut-hand-trail');
     startRing = layer.querySelector('.tut-hand-ring-start');
     endRing = layer.querySelector('.tut-hand-ring-end');
     handWrap = layer.querySelector('.tut-hand-cursor');
     labelEl = layer.querySelector('.tut-hand-label');
-    
+
     window.addEventListener('resize', repositionIfActive);
     window.addEventListener('scroll', repositionIfActive, true);
     return layer;
   }
-  
-  /**
-   * Resolves a target into viewport {x, y} coordinates.
-   * Accepts:
-   *  - DOM / SVG Element
-   *  - { x, y } viewport pixels
-   *  - { svg: svgElement, x, y } SVG viewBox coordinates
-   *  - { canvas: canvasElement, x, y, cssCoords?: boolean } Canvas coordinates
-   */
+
   function resolvePoint(target) {
     if (!target) return null;
-    
+
     if (typeof target === 'function') {
       return resolvePoint(target());
     }
-    
-    if (target instanceof Element) {
+
+    if (typeof Element !== 'undefined' && target instanceof Element) {
       const r = target.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) return null;
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
-    
+
     if (target.svg && typeof target.svg.createSVGPoint === 'function') {
       const pt = target.svg.createSVGPoint();
       pt.x = target.x;
@@ -97,95 +102,127 @@
       const screenPt = pt.matrixTransform(ctm);
       return { x: screenPt.x, y: screenPt.y };
     }
-    
+
     if (target.canvas && typeof target.canvas.getBoundingClientRect === 'function') {
       const r = target.canvas.getBoundingClientRect();
       const sx = target.cssCoords ? 1 : r.width / (target.canvas.width || r.width);
       const sy = target.cssCoords ? 1 : r.height / (target.canvas.height || r.height);
       return { x: r.left + target.x * sx, y: r.top + target.y * sy };
     }
-    
+
     if (typeof target.x === 'number' && typeof target.y === 'number') {
       return { x: target.x, y: target.y };
     }
-    
+
     return null;
   }
-  
+
   function applyPositions() {
     const start = resolvePoint(currentFrom);
+    if (!start) return false;
+
+    const kind = currentOptions.kind || 'drag';
+    const isRemove = !!currentOptions.isRemove;
+    const labelText = currentOptions.label !== undefined ? currentOptions.label : 'Drag H → C';
+
+    layer.classList.toggle('is-tap', kind === 'tap');
+    layer.classList.toggle('is-remove', isRemove);
+
+    startRing.style.left = start.x + 'px';
+    startRing.style.top = start.y + 'px';
+    handWrap.style.left = start.x + 'px';
+    handWrap.style.top = start.y + 'px';
+
+    if (kind === 'tap') {
+      handWrap.style.setProperty('--tut-dx', '0px');
+      handWrap.style.setProperty('--tut-dy', '0px');
+      if (labelText) {
+        labelEl.textContent = labelText;
+        labelEl.style.left = start.x + 'px';
+        labelEl.style.top = Math.max(18, start.y - 38) + 'px';
+        labelEl.style.display = 'block';
+      } else {
+        labelEl.style.display = 'none';
+      }
+      return true;
+    }
+
     const end = resolvePoint(currentTo);
-    if (!start || !end) return false;
-    
+    if (!end) return false;
+
     const dx = end.x - start.x;
     const dy = end.y - start.y;
-    
+
     trailLine.setAttribute('x1', start.x);
     trailLine.setAttribute('y1', start.y);
     trailLine.setAttribute('x2', end.x);
     trailLine.setAttribute('y2', end.y);
-    
-    startRing.style.left = start.x + 'px';
-    startRing.style.top = start.y + 'px';
+
     endRing.style.left = end.x + 'px';
     endRing.style.top = end.y + 'px';
-    
-    // Align the fingertip (approx x:21, y:7 in the 44x44 SVG) to the start atom
-    handWrap.style.left = start.x + 'px';
-    handWrap.style.top = start.y + 'px';
     handWrap.style.setProperty('--tut-dx', dx + 'px');
     handWrap.style.setProperty('--tut-dy', dy + 'px');
-    
-    if (currentLabel) {
+
+    if (labelText) {
       const midX = (start.x + end.x) / 2;
       const midY = Math.min(start.y, end.y) - 34;
-      labelEl.textContent = currentLabel;
+      labelEl.textContent = labelText;
       labelEl.style.left = midX + 'px';
       labelEl.style.top = Math.max(18, midY) + 'px';
       labelEl.style.display = 'block';
     } else {
       labelEl.style.display = 'none';
     }
-    
+
     return true;
   }
-  
+
   function repositionIfActive() {
     if (active) applyPositions();
   }
-  
+
   function show(fromTarget, toTarget, options = {}) {
+    if (hasUI()) {
+      global.ChemUI.showHand(fromTarget, toTarget, options);
+      return;
+    }
+
+    clearTimeout(delayTimer);
     clearTimeout(idleRetryTimer);
+    clearTimeout(autoHideTimer);
     ensureLayer();
-    
+
     currentFrom = fromTarget;
     currentTo = toTarget;
-    currentLabel = options.label !== undefined ? options.label : 'Drag H → C';
-    
+    currentOptions = { ...options, label: options.label !== undefined ? options.label : 'Drag H → C' };
+
     const delay = options.delay ?? 250;
-    setTimeout(() => {
-      // If dismissed before delay elapsed, abort
+    delayTimer = setTimeout(() => {
       if (currentFrom !== fromTarget || currentTo !== toTarget) return;
       if (!applyPositions()) return;
-      
-      // Restart CSS animations cleanly
+
       layer.classList.remove('active');
       void layer.offsetWidth;
       layer.classList.add('active');
       active = true;
+
+      if (options.duration > 0) {
+        autoHideTimer = setTimeout(() => hide(), options.duration);
+      }
     }, delay);
   }
-  
+
   function hide() {
+    clearTimeout(delayTimer);
     clearTimeout(idleRetryTimer);
+    clearTimeout(autoHideTimer);
     active = false;
     if (layer) layer.classList.remove('active');
+    if (hasUI() && typeof global.ChemUI.hideHand === 'function') {
+      global.ChemUI.hideHand();
+    }
   }
-  
-  /**
-   * Call when entering Demo / Level 1.
-   * Plays immediately ONLY on the player's very first visit before they make a bond.
-   */
+
   function startDemoIfFirstTime(fromTarget, toTarget, options = {}) {
     if (hasSeenFirstDemo()) {
       isFirstDemoSession = false;
@@ -194,53 +231,47 @@
     }
     isFirstDemoSession = true;
     show(fromTarget, toTarget, {
+      ...options,
       label: options.label || 'Drag H → C to bond',
-      delay: options.delay ?? 350
+      delay: options.delay ?? 350,
+      isFirstDemoGuide: true
     });
     return true;
   }
-  
-  /**
-   * Call when the player taps the Hint button.
-   * Works on any level after the first demo.
-   */
+
   function showHint(fromTarget, toTarget, options = {}) {
     show(fromTarget, toTarget, {
+      ...options,
       label: options.label || 'Connect these atoms',
-      delay: 60
+      delay: options.delay ?? 60
     });
   }
-  
-  /**
-   * Call when the player starts dragging on the board.
-   * Hides the hand immediately so it doesn't cover their finger;
-   * if they still haven't made a bond on their very first demo, gently re-shows after 4s.
-   */
+
   function onUserInteract() {
+    if (hasUI() && typeof global.ChemUI.pauseHandForInteraction === 'function') {
+      global.ChemUI.pauseHandForInteraction(() => {
+        if (isFirstDemoSession && !hasSeenFirstDemo() && currentFrom && currentTo) {
+          show(currentFrom, currentTo, { ...currentOptions, delay: 0 });
+        }
+      });
+      return;
+    }
     if (!active) return;
     hide();
     if (isFirstDemoSession && !hasSeenFirstDemo() && currentFrom && currentTo) {
       idleRetryTimer = setTimeout(() => {
         if (isFirstDemoSession && !hasSeenFirstDemo()) {
-          show(currentFrom, currentTo, { label: currentLabel, delay: 0 });
+          show(currentFrom, currentTo, { ...currentOptions, delay: 0 });
         }
       }, 4000);
     }
   }
-  
-  /**
-   * Call once the player successfully connects a bond (or completes the first demo).
-   * Permanently turns off automatic hints so future puzzles only animate on Hint click.
-   */
+
   function onFirstBondOrDemoComplete() {
     markFirstDemoDone();
     hide();
   }
-  
-  /**
-   * Optional helper: finds the first H and C DOM/SVG elements inside a container
-   * if your nodes use data-element="H" / data-atom="H" or text labels.
-   */
+
   function findHCElements(containerSelector = 'svg, #board, .board') {
     const root = document.querySelector(containerSelector) || document;
     const nodes = Array.from(
@@ -248,20 +279,23 @@
     );
     const getSym = (el) =>
       (el.dataset.element || el.dataset.atom || el.textContent || '').trim().toUpperCase();
-    
+
     const hNode = nodes.find((el) => getSym(el) === 'H');
     const cNode = nodes.find((el) => getSym(el) === 'C');
     return hNode && cNode ? { from: hNode, to: cNode } : null;
   }
-  
+
   function resetFirstDemo() {
+    if (global.ChemUI && typeof global.ChemUI.resetFirstDemoFlag === 'function') {
+      global.ChemUI.resetFirstDemoFlag();
+    }
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch (_) {}
     isFirstDemoSession = false;
     hide();
   }
-  
+
   global.TutorialHand = {
     startDemoIfFirstTime,
     showHint,
@@ -270,6 +304,7 @@
     hide,
     hasSeenFirstDemo,
     findHCElements,
-    resetFirstDemo
+    resetFirstDemo,
+    version: '1.1.0'
   };
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

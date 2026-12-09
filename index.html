@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Valence : Organic Chemistry Lab</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-mode="demo">
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
@@ -26,8 +27,9 @@
         </div>
       </div>
 
-      <!-- 6 TOP-LEVEL MODES (with EN / ไทย bilingual labels) -->
+      <!-- 6 TOP-LEVEL MODES (Framed Tray with Left Label) -->
       <div class="mode-tabs" role="tablist">
+        <span class="mode-tray-label">Mode / โหมด</span>
         <button class="btn active" data-mode="demo">🎓 Demo <span class="th-lbl">สาธิต</span></button>
         <button class="btn" data-mode="unlimited">♾️ Unlimited <span class="th-lbl">สุ่ม</span></button>
         <button class="btn" data-mode="manualh">🧪 Manual H <span class="th-lbl">เติม H</span></button>
@@ -60,7 +62,9 @@
         <button class="btn xs" data-stamp="Cl">Cl</button>
         <button class="btn xs" data-stamp="Br">Br</button>
         <button class="btn xs" data-stamp="F">F</button>
+        <button class="btn xs" data-stamp="I">I</button>
         <button class="btn xs" data-stamp="S">S</button>
+        <button class="btn xs" data-stamp="P">P</button>
         <button class="btn xs" data-stamp="TYPE">✏️ Type…</button>
       </div>
       <div class="stamp-group">
@@ -100,7 +104,7 @@
           <div id="boardToast" role="status" aria-live="polite"></div>
 
           <div id="inlineInputWrap">
-            <input id="inlineSymbolInput" type="text" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="C, O-, N+, S6" />
+            <input id="inlineSymbolInput" type="text" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="C, O-, N+, P5, S6" />
             <button id="inlineOkBtn" class="btn primary sm">✓</button>
           </div>
 
@@ -247,7 +251,7 @@
               </div>
               <div class="formula-value" id="molFormulaVal">—</div>
               <div class="input-build-row">
-                <input class="formula-input" id="molFormulaInput" type="text" placeholder="e.g. C4H8, C8H10, C2H2Cl2" />
+                <input class="formula-input" id="molFormulaInput" type="text" placeholder="e.g. C4H8, H2O2, CO2, C5H5N" />
                 <button class="btn primary xs" id="buildFromMolBtn">⚡ Build</button>
               </div>
             </div>
@@ -256,7 +260,7 @@
               <div class="formula-box-head"><span class="formula-label">Condensed Formula <span class="th-lbl">สูตรแบบย่อ</span></span></div>
               <div class="formula-value" id="condFormulaVal">—</div>
               <div class="input-build-row">
-                <input class="formula-input" id="condFormulaInput" type="text" placeholder="e.g. (CH3)3C(CH2)2COOH or HC≡CH" />
+                <input class="formula-input" id="condFormulaInput" type="text" placeholder="e.g. (CH3)3C(CH2)2COOH, CH3COCl, HC≡CH" />
                 <button class="btn primary xs" id="buildFromCondBtn">⚡ Build</button>
               </div>
               <div class="chem-kbd" data-target="condFormulaInput">
@@ -273,7 +277,7 @@
 
             <div class="formula-box" id="boxName">
               <div class="formula-box-head">
-                <span class="formula-label">Common / IUPAC Name <span class="th-lbl">ชื่อสาร</span></span>
+                <span class="formula-label">IUPAC PIN / Common Name <span class="th-lbl">ชื่อสาร</span></span>
                 <div style="display:flex;gap:4px;">
                   <button id="pinCompareBtn" class="btn xs" title="Pin to compare side-by-side with another isomer">📌 Compare</button>
                   <button id="explainNameBtn" class="btn xs purple">? Explain</button>
@@ -282,7 +286,7 @@
               <div class="formula-value name-val" id="commonNameVal">—</div>
               <div id="thaiNameVal" class="th-sub-name"></div>
               <div class="input-build-row">
-                <input class="formula-input name-inp" id="commonNameInput" type="text" placeholder="e.g. PET, PVC, diesel, salicylic acid" />
+                <input class="formula-input name-inp" id="commonNameInput" type="text" placeholder="e.g. acetic acid, pyridine, oxirane, เอทานอล" />
                 <button class="btn primary xs" id="buildFromNameBtn">⚡ Build</button>
               </div>
               <div id="iupacExplainBox"><div class="iupac-chips" id="iupacChips"></div></div>
@@ -358,6 +362,15 @@
               </div>
             </div>
 
+            <!-- UNIVERSAL TYPE-ANY-COMPOUND MIXER BAR -->
+            <div id="alchCustomBar" class="alch-custom-bar">
+              <input id="alchCustomInput" class="formula-input name-inp" type="text" placeholder="Type ANY compound (EN / ไทย / Formula: e.g. propan-1-ol, CH3COCl, ไพริดีน, O3)…" />
+              <div class="alch-custom-btns">
+                <button id="alchSetABtn" class="btn xs primary" title="Load typed compound into Slot A">+ Slot A</button>
+                <button id="alchSetBBtn" class="btn xs purple" title="Load typed compound into Slot B">+ Slot B</button>
+              </div>
+            </div>
+
             <div id="alchDropZone" class="alch-drop-zone">
               <div id="alchSlotA" class="alch-slot" data-slot="A">
                 <span class="hint-text">Drop or Tap Molecule A</span>
@@ -371,7 +384,7 @@
 
             <div id="alchResultCard" class="alch-result-card">
               <div class="alch-res-head">
-                <span id="alchRxnTitle" class="alch-rxn-title">Drag or tap two blocks to discover a reaction!</span>
+                <span id="alchRxnTitle" class="alch-rxn-title">Pick two blocks or type any compound above to discover a reaction!</span>
                 <div style="display:flex;gap:5px;">
                   <button id="alchUseProdBtn" class="btn xs emerald" style="display:none;">↺ Use Product Next <span class="th-lbl">ใช้สารนี้ต่อ</span></button>
                   <button id="alchOpen3dBtn" class="btn xs purple" style="display:none;">🧊 Open in Lab <span class="th-lbl">ดู 3D</span></button>
@@ -419,13 +432,14 @@
             <span class="card-title">🧱 Substance Blocks <span class="th-lbl">คลังสาร</span></span>
             <span id="alchDiscCount" class="engine-pill">All Unlocked</span>
           </div>
-          <input id="alchSearchInp" class="formula-input name-inp" type="text" placeholder="Filter blocks (e.g. ethene, Br2, KMnO4)…" />
+          <input id="alchSearchInp" class="formula-input name-inp" type="text" placeholder="Filter blocks (EN / ไทย: e.g. ethene, H2O2, CO2, ไพริดีน)…" />
           <div class="alch-cat-tabs" id="alchCatTabs">
             <button class="btn xs active" data-acat="ALL">All <span class="th-lbl">ทั้งหมด</span></button>
             <button class="btn xs" data-acat="reagent">🧪 Reagents <span class="th-lbl">รีเอเจนต์</span></button>
             <button class="btn xs" data-acat="hydrocarbon">⛽ Hydrocarbons</button>
             <button class="btn xs" data-acat="functional">🧬 Alcohols/Acids</button>
             <button class="btn xs" data-acat="aromatic">⬡ Aromatics</button>
+            <button class="btn xs" data-acat="hetero">⬠ Hetero/Acyl</button>
           </div>
           <div id="alchShelfGrid" class="alch-shelf-grid"></div>
         </aside>
@@ -433,7 +447,7 @@
     </section>
 
     <!-- ===================================================================== -->
-    <!-- DEDICATED SPLIT-SCREEN QUIZ VIEW (🎯 Quiz v2.3)                       -->
+    <!-- DEDICATED SPLIT-SCREEN QUIZ VIEW (🎯 Quiz)                            -->
     <!-- ===================================================================== -->
     <section id="quizScreen" class="quiz-screen">
       <div class="qs-action-bar">
@@ -469,8 +483,8 @@
         <!-- 1. NAMING / MOLECULAR FORMULA + 3-STACK WRONG HISTORY BANNER -->
         <div id="qBoxNaming" class="q-ans-box">
           <div id="qsWrongStack" class="qs-wrong-stack"></div>
-          <input id="qNameInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Type IUPAC name or molecular formula…" />
-          <input id="qCommonInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Common / Plastic / Oil name (optional)…" style="display:none;" />
+          <input id="qNameInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Type IUPAC PIN, common name, Thai name, or formula…" />
+          <input id="qCommonInput" class="formula-input name-inp qs-big-inp" type="text" placeholder="Common / Plastic / Oil / Thai name (optional)…" style="display:none;" />
         </div>
 
         <!-- 2. BRACKET / CONDENSED FORMULA BOX ((CH3)3C(CH2)2COOH) -->
@@ -516,7 +530,7 @@
               <button id="qHexClearBtn" class="btn xs danger">Clear</button>
             </div>
           </div>
-          <div id="qHexActiveLbl" class="hint-text" style="font-size:11px;">Drag dot→dot for single, double, or triple bonds</div>
+          <div id="qHexActiveLbl" class="hint-text" style="font-size:11px;">Drag dot→dot (or tap a bond for = / ≡)</div>
         </div>
 
         <!-- 4. LEWIS GROUP GRID -->
@@ -524,7 +538,7 @@
           <div class="lew-pad-wrap">
             <svg id="qLewSvg" viewBox="0 0 680 290" preserveAspectRatio="xMidYMid meet"></svg>
             <div id="qLewInline" class="lew-inline">
-              <input id="qLewInput" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="CH3, H3C, OH" />
+              <input id="qLewInput" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="CH3, H3C, OH, COOH" />
               <button id="qLewOkBtn" class="btn primary xs">✓</button>
             </div>
           </div>
@@ -548,7 +562,7 @@
               <button id="qLewClearBtn" class="btn xs danger">Clear</button>
             </div>
           </div>
-          <div class="hint-text" style="font-size:11px;">Tap any dot to type/stamp a group • Drag box→box to add single/double/triple bond</div>
+          <div class="hint-text" style="font-size:11px;">Tap any dot to pick/type • Drag box→dot to chain • Tap bond for = / ≡ • Tab = next box</div>
         </div>
 
         <!-- 5. CHOICE QUESTIONS -->
@@ -592,7 +606,7 @@
           <div class="qs-tut-list">
             <div class="qs-tut-item">
               <h4>🏷️ 1. Naming &amp; Formula <span class="th-lbl">การเรียกชื่อและสูตรโมเลกุล</span></h4>
-              <p>Type the <b>IUPAC name</b> (e.g. <code>Ethanoic acid</code>) or <b>Molecular Formula</b> (e.g. <code>C2H6O</code>). Up to 3 wrong guesses stack above the box — if you’re within 3 letters, tap <b>Yes</b> on the right to autofill the suggested spelling!</p>
+              <p>Type the <b>IUPAC PIN</b> (e.g. <code>Acetic acid</code> or <code>Ethanoic acid</code>), <b>Thai name</b> (e.g. <code>เอทานอล</code>), or <b>Molecular Formula</b> (e.g. <code>C2H6O</code>). Up to 3 wrong guesses stack above the box — tap <b>Yes</b> on a close match to autofill!</p>
             </div>
             <div class="qs-tut-item">
               <h4>( ) 2. Bracket / Condensed Form <span class="th-lbl">สูตรโครงสร้างแบบย่อ (มีวงเล็บ)</span></h4>
@@ -600,11 +614,11 @@
             </div>
             <div class="qs-tut-item">
               <h4>✏️ 3. Skeletal Drawing <span class="th-lbl">สูตรโครงสร้างแบบเส้นและมุม</span></h4>
-              <p>Drag dot→dot on the black hex pad for single, double, or triple bonds. Tap <code>N</code>, <code>O</code>, <code>Br</code>, <code>Cl</code> (or search any element like <code>I</code>, <code>P</code>) and tap a dot to stamp it. End carbons &amp; C–H hydrogens are hidden automatically!</p>
+              <p>Drag dot→dot on the black hex pad (or tap a bond line) for single, double, or triple bonds. Tap <code>N</code>, <code>O</code>, <code>Br</code>, <code>Cl</code> (or search any element like <code>I</code>, <code>P</code>) and tap a dot to stamp it. End carbons &amp; C–H hydrogens are hidden automatically!</p>
             </div>
             <div class="qs-tut-item">
               <h4>🧪 4. Lewis Group Grid <span class="th-lbl">สูตรโครงสร้างแบบเส้นพันธะ</span></h4>
-              <p>Tap any blue dot to type or stamp groups (<code>CH3</code>, <code>H3C</code>, <code>CH2</code>, <code>OH</code>, <code>COOH</code>) and drag box→box to bond them.</p>
+              <p>Tap any blue dot to pick from quick chips or type a group (<code>CH3</code>, <code>H3C</code>, <code>CH2</code>, <code>OH</code>, <code>COOH</code>). Drag from a box to any dot to connect automatically, press <b>Tab</b> to chain rightward, and tap any bond line to cycle <b>– / = / ≡</b>.</p>
             </div>
             <div class="qs-tut-item">
               <h4>☑️ 5. Choices &amp; Controls <span class="th-lbl">ตัวเลือกและปุ่มควบคุม</span></h4>
@@ -649,7 +663,7 @@
         <span class="card-title" style="font-size:13.5px;">📖 ChemDex Compendium <span class="th-lbl">สารานุกรมสารอินทรีย์</span> <span id="dexCountBadge" class="engine-pill">0 / 0</span></span>
         <button id="closeDexBtn" class="btn xs">✕ Close</button>
       </div>
-      <input id="dexSearchInp" class="formula-input name-inp" type="text" placeholder="Search compounds, plastics, fuels, or uses…" />
+      <input id="dexSearchInp" class="formula-input name-inp" type="text" placeholder="Search compounds (EN / ไทย), plastics, fuels, or uses…" />
       <div id="dexGrid" class="dex-grid"></div>
     </div>
   </div>
@@ -710,18 +724,24 @@
 
   <!-- MODULAR SCRIPTS (Load Order Matters!) -->
   <script src="storage_sync.js"></script>
+  <script src="chem_i18n_th.js"></script>
   <script src="compounds.js"></script>
+  <script src="compounds_bluebook.js"></script>
   <script src="svg_renderer.js"></script>
   <script src="puzzles.js"></script>
+  <script src="nomenclature_data.js"></script>
   <script src="nomenclature.js"></script>
+  <script src="builder_layout.js"></script>
   <script src="builder_engine.js"></script>
   <script src="viewer_3d.js"></script>
   <script src="reactions_data.js"></script>
+  <script src="react_engine.js"></script>
   <script src="react_mode.js"></script>
   <script src="quiz_data.js"></script>
   <script src="quiz_pads.js"></script>
   <script src="quiz_mode.js"></script>
-  <script src="./tutorial_hand.js"></script>
+  <script src="ui_enhancements.js"></script>
+  <script src="tutorial_hand.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

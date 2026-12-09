@@ -1,10 +1,10 @@
 /**
- * svg_renderer.js v1.1 — Shared Skeletal, Condensed & Overlap-Free Lewis SVG Renderer
- * New in v1.1:
- *  - Overlap-Free Lewis Layout: beautifies heavy skeleton first, then fans attached H atoms
- *    outward into the widest open angular gap + 26-pass 2D spring repulsion so crowded H's
- *    (like Toluene –CH₃ or branched alkanes) NEVER cluster or collide!
- *  - Supports opts.preserveCoords = true for exact cis/trans stereochemistry views
+ * svg_renderer.js v1.2 — Shared Skeletal, Condensed & Overlap-Free Lewis SVG Renderer
+ * New in v1.2:
+ *  - Straight horizontal chain & orthogonal H layout for style === 'full' (Full C&H)
+ *    on acyclic molecules so chains read cleanly left-to-right
+ *  - Keeps exact preserved coordinates when opts.preserveCoords = true (cis/trans)
+ *  - Keeps 26-pass radial gap + spring repulsion for style === 'lewis'
  */
 (function (global) {
   'use strict';
@@ -78,6 +78,74 @@
       nodes, adj, activeEdges, totalOrder, components, connected, rings, cycleNodes, allSatisfied,
       netCharge: nodes.reduce((s, n) => s + Number(n.charge || 0), 0)
     };
+  }
+
+  function layoutStraightFullCoords(info) {
+    const getN = (id) => info.nodes.find(n => n.id === id);
+    const heavy = info.nodes.filter(n => n.el !== 'H');
+    if (!heavy.length || info.rings > 0) return null;
+
+    // Find longest heavy-atom path
+    const hIds = heavy.map(n => n.id), hSet = new Set(hIds);
+    const hAdj = new Map(hIds.map(id => [id, (info.adj.get(id) || []).filter(nb => hSet.has(nb.to)).map(nb => nb.to)]));
+    let bestPath = [hIds[0]];
+    function dfs(u, path, seen) {
+      if (path.length > bestPath.length) bestPath = path.slice();
+      for (const v of (hAdj.get(u) || [])) {
+        if (!seen.has(v)) { seen.add(v); path.push(v); dfs(v, path, seen); path.pop(); seen.delete(v); }
+      }
+    }
+    for (const s of hIds) dfs(s, [s], new Set([s]));
+
+    const pos = new Map(), placedHeavy = new Set();
+    const step = 1.05;
+    bestPath.forEach((id, i) => { pos.set(id, { x: i * step, y: 0 }); placedHeavy.add(id); });
+
+    // Place side-chain heavy atoms cleanly above/below
+    const bSet = new Set(bestPath);
+    const bIndex = new Map(bestPath.map((id, i) => [id, i]));
+    for (const n of heavy) {
+      if (pos.has(n.id)) continue;
+      const anc = (hAdj.get(n.id) || []).find(id => bSet.has(id));
+      if (anc !== undefined) {
+        const pa = pos.get(anc), colIdx = bIndex.get(anc) ?? 0;
+        const dirY = colIdx % 2 === 0 ? -step : step;
+        pos.set(n.id, { x: pa.x, y: pa.y + dirY });
+        placedHeavy.add(n.id);
+      }
+    }
+    for (const n of heavy) if (!pos.has(n.id)) pos.set(n.id, { x: pos.size * step, y: 0 });
+
+    // Place attached H atoms orthogonally (top/bottom/left/right) without overlap
+    const hLen = 0.72;
+    for (const n of heavy) {
+      const pu = pos.get(n.id);
+      const nbs = info.adj.get(n.id) || [];
+      const hNbs = nbs.filter(nb => getN(nb.to).el === 'H');
+      if (!hNbs.length) continue;
+
+      const occAngs = nbs
+        .filter(nb => getN(nb.to).el !== 'H' && pos.has(nb.to))
+        .map(nb => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x));
+
+      const candDirs = [
+        [0, -1], [0, 1], [-1, 0], [1, 0],
+        [-0.707, -0.707], [0.707, -0.707], [-0.707, 0.707], [0.707, 0.707]
+      ];
+      const ranked = candDirs.slice().sort((d1, d2) => {
+        const a1 = Math.atan2(d1[1], d1[0]), a2 = Math.atan2(d2[1], d2[0]);
+        const min1 = occAngs.length ? Math.min(...occAngs.map(oa => Math.abs(((a1 - oa + Math.PI * 3) % (Math.PI * 2)) - Math.PI))) : Math.PI;
+        const min2 = occAngs.length ? Math.min(...occAngs.map(oa => Math.abs(((a2 - oa + Math.PI * 3) % (Math.PI * 2)) - Math.PI))) : Math.PI;
+        return min2 - min1;
+      });
+
+      hNbs.forEach((nb, idx) => {
+        const [dx, dy] = ranked[idx % ranked.length];
+        pos.set(nb.to, { x: pu.x + dx * hLen, y: pu.y + dy * hLen });
+      });
+    }
+    for (const n of info.nodes) if (!pos.has(n.id)) pos.set(n.id, { x: n.c, y: n.r });
+    return pos;
   }
 
   function layoutLewisCoords(info) {
@@ -191,7 +259,9 @@
     let rawM;
     if (opts.preserveCoords || opts.textbook === false) {
       rawM = new Map(vis.map(n => [n.id, { x: n.c, y: n.r }]));
-    } else if (showAll) {
+    } else if (style === 'full') {
+      rawM = layoutStraightFullCoords(info) || layoutLewisCoords(info);
+    } else if (style === 'lewis') {
       rawM = layoutLewisCoords(info);
     } else if (global.ChemBuilder && global.ChemBuilder.beautifySkeletalCoords) {
       rawM = global.ChemBuilder.beautifySkeletalCoords(vis, info);
@@ -284,6 +354,6 @@
     toSubscript,
     toSupCharge,
     getAtomColor,
-    version: '1.1.0'
+    version: '1.2.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,8 @@
 /**
- * compounds.js v2.1 — Easy-to-Edit Substance Library with Daily-Life Icons (All Unlocked!)
+ * compounds.js v2.2 — Easy-to-Edit Substance Library with Daily-Life Icons (All Unlocked!)
+ * New in v2.2:
+ *  - Added H₂O₂ (Hydrogen peroxide), CO₂ (Carbon dioxide), CO (Carbon monoxide),
+ *    H₂CO₃ (Carbonic acid), H₂O (Water), and O₂ (Oxygen gas) with Thai names & daily uses
  * =========================================================================
  * Fields:
  *   icon:    Daily-life visual icon shown in Builder, Sidebar, ChemDex & Quiz
@@ -90,6 +93,12 @@
     { icon: '💅', daily: 'Nail Polish Remover', iupac: 'Propanone', display: 'Acetone', th: 'แอซีโตน', tag: 'Alcohols & Acids', build: 'CH3C(=O)CH3', use: 'Fast-evaporating polar solvent used in nail polish remover and lab glassware rinsing.', aliases: ['acetone', 'propanone'] },
     
     // --- IONS & INORGANICS ---
+    { icon: '🫧', daily: 'Antiseptic & Green Oxidizer', iupac: 'Hydrogen peroxide', display: 'H₂O₂', th: 'ไฮโดรเจนเปอร์ออกไซด์', tag: 'Ions & Inorganic', build: 'HOOH', use: 'Wound antiseptic (fizzes with blood catalase into O₂ + H₂O), hair bleach, and clean oxidizer.', aliases: ['h2o2', 'hooh', 'hydrogen peroxide', 'peroxide', 'dioxidane'], preset: true },
+    { icon: '🌫️', daily: 'Soda Fizz & Dry Ice', iupac: 'Carbon dioxide', display: 'CO₂', th: 'คาร์บอนไดออกไซด์', tag: 'Ions & Inorganic', build: 'O=C=O', use: 'Linear nonpolar gas (O=C=O) that makes soda fizzy, forms dry ice, and fuels photosynthesis.', aliases: ['co2', 'o=c=o', 'carbon dioxide', 'dry ice'], preset: true },
+    { icon: '⚠️', daily: 'Toxic Exhaust & Syngas', iupac: 'Carbon monoxide', display: 'CO', th: 'คาร์บอนมอนอกไซด์', tag: 'Ions & Inorganic', build: 'C#O', use: 'Colorless, toxic gas from incomplete combustion (⁻C≡O⁺); reacts with methanol to make acetic acid.', aliases: ['co', 'c#o', 'carbon monoxide', 'syngas'], preset: true },
+    { icon: '🥤', daily: 'Sparkling Soda Acid', iupac: 'Carbonic acid', display: 'H₂CO₃', th: 'กรดคาร์บอนิก', tag: 'Ions & Inorganic', build: 'HOC(=O)OH', use: 'Weak acid formed when CO₂ dissolves in water — gives sparkling water and soda their tangy fizz.', aliases: ['h2co3', 'carbonic acid', 'soda acid'], preset: true },
+    { icon: '💧', daily: 'Universal Solvent', iupac: 'Water', display: 'H₂O (Oxidane)', th: 'น้ำ', tag: 'Ions & Inorganic', build: 'H2O', use: 'Bent polar molecule (104.5°) with strong H-bonding; essential solvent and hydration reactant.', aliases: ['h2o', 'water', 'oxidane'], preset: true },
+    { icon: '🌬️', daily: 'Breathable Air & Combustion', iupac: 'Dioxygen', display: 'Oxygen gas (O₂)', th: 'แก๊สออกซิเจน', tag: 'Ions & Inorganic', build: 'O=O', use: 'Essential gas (~21% of air) required for cellular respiration and hydrocarbon combustion.', aliases: ['o2', 'o=o', 'oxygen', 'oxygen gas', 'dioxygen'], preset: true },
     { icon: '🌱', daily: 'Plant Fertilizer', iupac: 'Ammonium ion', display: 'NH₄⁺', th: 'แอมโมเนียมไอออน', tag: 'Ions & Inorganic', build: 'NH4+', use: 'Key nitrogen nutrient in plant fertilizers; tetrahedral sp³ geometry.', aliases: ['ammonium', 'ammonium ion'], preset: true },
     { icon: '🌾', daily: 'Nitrate Fertilizer', iupac: 'Nitrate ion', display: 'NO₃⁻', th: 'ไนเตรตไอออน', tag: 'Ions & Inorganic', build: 'NO3-', use: 'Classic 3-way resonance-stabilized trigonal planar oxyanion.', aliases: ['nitrate', 'nitrate ion'], preset: true },
     { icon: '🐚', daily: 'Chalk & Seashells', iupac: 'Carbonate ion', display: 'CO₃²⁻', th: 'คาร์บอเนตไอออน', tag: 'Ions & Inorganic', build: 'CO32-', use: 'Found in chalk, seashells, and limestone; 3 equivalent resonance structures.', aliases: ['carbonate', 'carbonate ion'], preset: true },

@@ -1,9 +1,9 @@
 /**
- * viewer_3d.js v1.2 — Offline 3D VSEPR Coordinate Generator & Touch Renderer
- * New in v1.2:
- *  - Electrostatic Polarity Heatmap (🌡️ δ±): Red = electron-rich (δ⁻), Blue = electron-poor (δ⁺)
- *  - Automatic Paper Theme light background support
- *  - Synchronized Atom Highlighting & Side-by-Side 🪞 Mirror Enantiomer View
+ * viewer_3d.js v1.3 — Offline 3D VSEPR Coordinate Generator & Touch Renderer
+ * New in v1.3:
+ *  - Added Group 13–17 EN, valence & bond-length data (SiH₄, PH₃, H₂S, BH₃, AlH₃, H₂O₂, O₂)
+ *  - Paper-theme Oxygen renders in classic CPK red for crisp contrast on white backgrounds
+ *  - Electrostatic Polarity Heatmap (🌡️ δ±), Synced Highlighting & 🪞 Mirror Enantiomer View
  */
 (function (global) {
   'use strict';
@@ -22,13 +22,21 @@
     B:  { main:'#fb7185', hi:'#fecdd3', dark:'#881337', text:'#f8fafc', r:0.48, vdw:1.60 },
     Si: { main:'#d97706', hi:'#fcd34d', dark:'#78350f', text:'#f8fafc', r:0.56, vdw:1.75 }
   };
+  const O_PAPER = { main:'#dc2626', hi:'#fca5a5', dark:'#7f1d1d', text:'#ffffff', r:0.44, vdw:1.40 };
   const EN = {
-    F:3.98, O:3.44, Cl:3.16, N:3.04, Br:2.96, I:2.66, S:2.58, C:2.55, H:2.20, P:2.19, B:2.04, Si:1.90
+    F:3.98, O:3.44, Cl:3.16, N:3.04, Br:2.96, I:2.66, S:2.58, C:2.55, Se:2.55,
+    H:2.20, P:2.19, As:2.18, Te:2.10, Sb:2.05, B:2.04, Ge:2.01, Sn:1.96, Si:1.90, Ga:1.81, In:1.78, Al:1.61
   };
   const METAL_STYLE = { main:'#a855f7', hi:'#e9d5ff', dark:'#4c1d95', text:'#f8fafc', r:0.58, vdw:1.85 };
   const NONMETALS = new Set(['H','C','N','O','F','P','S','Cl','Se','Br','I','He','Ne','Ar','Kr','Xe','Rn','B','Si','Ge','As','Sb','Te','At']);
-  const GROUP_VE = { H:1,He:2,Li:1,Be:2,B:3,C:4,N:5,O:6,F:7,Ne:8,Na:1,Mg:2,Al:3,Si:4,P:5,S:6,Cl:7,Ar:8,K:1,Ca:2,Br:7,I:7 };
-  function getCPK(el) { return CPK[el] || (!NONMETALS.has(el) ? METAL_STYLE : { main:'#fb923c', hi:'#fed7aa', dark:'#7c2d12', text:'#f8fafc', r:0.50, vdw:1.65 }); }
+  const GROUP_VE = {
+    H:1,He:2,Li:1,Be:2,B:3,C:4,N:5,O:6,F:7,Ne:8,
+    Na:1,Mg:2,Al:3,Si:4,P:5,S:6,Cl:7,Ar:8,K:1,Ca:2,Ga:3,Ge:4,As:5,Se:6,Br:7,In:3,Sn:4,Sb:5,Te:6,I:7,Pb:4,Bi:5
+  };
+  function getCPK(el, isPaper = false) {
+    if (el === 'O' && isPaper) return O_PAPER;
+    return CPK[el] || (!NONMETALS.has(el) ? METAL_STYLE : { main:'#fb923c', hi:'#fed7aa', dark:'#7c2d12', text:'#f8fafc', r:0.50, vdw:1.65 });
+  }
 
   function getPolarityStyle(delta, baseR, baseVdw) {
     if (delta <= -0.18) return { main:'#ef4444', hi:'#fca5a5', dark:'#7f1d1d', text:'#fff', r:baseR, vdw:baseVdw, tag:'δ−' };
@@ -52,11 +60,17 @@
   const matVec  = (M, v) => [M[0]*v[0]+M[1]*v[1]+M[2]*v[2], M[3]*v[0]+M[4]*v[1]+M[5]*v[2], M[6]*v[0]+M[7]*v[1]+M[8]*v[2]];
 
   function targetBondLen(elA, elB, order) {
-    if (elA==='H'||elB==='H') { const o=elA==='H'?elB:elA; return o==='O'?0.96:o==='N'?1.01:1.09; }
-    if (order>=3) return 1.20;
-    if (order===2) return (elA==='O'||elB==='O')?1.23:1.34;
+    if (elA==='H'||elB==='H') {
+      const o = elA==='H'?elB:elA;
+      if (o==='O') return 0.96; if (o==='N') return 1.01; if (o==='B') return 1.19;
+      if (o==='S') return 1.34; if (o==='P') return 1.42; if (o==='Si') return 1.48; if (o==='Al') return 1.58;
+      return 1.09;
+    }
+    if (order>=3) return (elA==='O'||elB==='O') ? 1.13 : 1.20;
+    if (order===2) return (elA==='O'&&elB==='O') ? 1.21 : (elA==='O'||elB==='O') ? 1.23 : 1.34;
     if (!NONMETALS.has(elA)||!NONMETALS.has(elB)) return 2.02;
-    if (['Cl','S','Br'].includes(elA)||['Cl','S','Br'].includes(elB)) return 1.76;
+    if (['Cl','S','Br','P','Si'].includes(elA)||['Cl','S','Br','P','Si'].includes(elB)) return 1.76;
+    if (elA==='O'&&elB==='O') return 1.45;
     if (elA==='O'||elB==='O') return 1.43;
     if (elA==='N'||elB==='N') return 1.47;
     return 1.54;
@@ -173,7 +187,7 @@
 
   function toSupQ(q) { if (!q) return ''; const m = Math.abs(q); return (m > 1 ? String(m) : '') + (q > 0 ? '+' : '−'); }
 
-  function renderSubScene(ctx, model, rotMat, cx, cy, camDist, fov, opts, mirrorX) {
+  function renderSubScene(ctx, model, rotMat, cx, cy, camDist, fov, opts, mirrorX, isPaper) {
     const style = opts.style || 'ball-stick', showLP = !!opts.showLonePairs && style !== 'space-fill', showLabels = !!opts.showLabels;
     const polMode = !!opts.polarityMode, selId = opts.selectedAtomId;
     const project = (v3) => {
@@ -183,7 +197,7 @@
     };
     const pAtoms = model.pos.map(project), list = [];
     for (let i=0;i<model.atoms.length;i++) {
-      const a=model.atoms[i], p=pAtoms[i], baseCpk=getCPK(a.el);
+      const a=model.atoms[i], p=pAtoms[i], baseCpk=getCPK(a.el, isPaper);
       const cpk = polMode ? getPolarityStyle(a.delta, baseCpk.r, baseCpk.vdw) : baseCpk;
       const baseR = style==='space-fill' ? cpk.vdw*0.88 : cpk.r;
       list.push({ type:'atom', z:p.z, p, rad:Math.max(4, baseR*p.s), a, cpk, isSel: selId !== null && selId !== undefined && selId === a.id });
@@ -197,7 +211,8 @@
         const { pa, pb, order } = it, dx=pb.x-pa.x, dy=pb.y-pa.y, len=Math.hypot(dx,dy)||1, nx=-dy/len, ny=dx/len, aS=(pa.s+pb.s)*0.5;
         const w=Math.max(2,Math.min(7.5,aS*(order===1?0.13:0.09))), sep=Math.max(3,aS*0.13);
         const offs = order===1?[0]:order===2?[-sep*0.55,sep*0.55]:[-sep*0.95,0,sep*0.95];
-        const col = order===1?'#94a3b8':order===2?'#3b82f6':'#f97316', hi = order===1?'#e2e8f0':order===2?'#93c5fd':'#fed7aa';
+        const col = order===1?(isPaper?'#475569':'#94a3b8'):order===2?'#3b82f6':'#f97316';
+        const hi = order===1?(isPaper?'#94a3b8':'#e2e8f0'):order===2?'#93c5fd':'#fed7aa';
         ctx.lineCap='round';
         for (const off of offs) {
           const x1=pa.x+nx*off, y1=pa.y+ny*off, x2=pb.x+nx*off, y2=pb.y+ny*off;
@@ -250,15 +265,15 @@
     const camDist = Math.max(6.5, model.radius * 3.15);
     if (opts.mirrorMode) {
       const fov = Math.min(cssW*0.46, cssH) * 0.40 * zoom * (camDist / Math.max(1.8, model.radius * 1.15));
-      renderSubScene(ctx, model, rotMat, cssW*0.25, cssH*0.52, camDist, fov, opts, false);
+      renderSubScene(ctx, model, rotMat, cssW*0.25, cssH*0.52, camDist, fov, opts, false, isPaper);
       ctx.save(); ctx.strokeStyle='rgba(168,85,247,0.75)'; ctx.setLineDash([5, 4]); ctx.lineWidth=1.8;
       ctx.beginPath(); ctx.moveTo(cssW*0.5, 14); ctx.lineTo(cssW*0.5, cssH-14); ctx.stroke();
       ctx.fillStyle=isPaper?'#6b21a8':'#e9d5ff'; ctx.font='700 10px -apple-system, sans-serif'; ctx.textAlign='center';
       ctx.fillText('Original', cssW*0.25, 16); ctx.fillText('🪞 Mirror (Enantiomer)', cssW*0.75, 16); ctx.restore();
-      renderSubScene(ctx, model, rotMat, cssW*0.75, cssH*0.52, camDist, fov, opts, true);
+      renderSubScene(ctx, model, rotMat, cssW*0.75, cssH*0.52, camDist, fov, opts, true, isPaper);
     } else {
       const fov = Math.min(cssW, cssH) * 0.42 * zoom * (camDist / Math.max(1.8, model.radius * 1.12));
-      renderSubScene(ctx, model, rotMat, cssW*0.5, cssH*0.5, camDist, fov, opts, false);
+      renderSubScene(ctx, model, rotMat, cssW*0.5, cssH*0.5, camDist, fov, opts, false, isPaper);
     }
 
     if (opts.polarityMode) {
@@ -331,6 +346,6 @@
     resetCamera() { ctrl.rotMat = matMul(matRotX(0.35), matRotY(-0.45)); ctrl.zoom = 1.0; redrawAll(); },
     zoomBy(f) { ctrl.zoom = Math.max(0.45, Math.min(2.6, ctrl.zoom * f)); redrawAll(); },
     redraw: redrawAll,
-    version: '1.2.0'
+    version: '1.3.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
