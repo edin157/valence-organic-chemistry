@@ -1,23 +1,29 @@
 /**
- * storage_sync.js v1.1 — Unified Guest Mode, Easy Accounts & Multi-Device Sync
- * Upgraded in v1.1:
- *  - Debounced cloud push (1.2s) to prevent network spam during Quiz Sprints
- *  - Added completedDemos to sync payload & raised savedMolecules cap to 100
- *  - Accepts both VOC- and legacy VH4- Sync Codes
+ * storage_sync.js v1.2 — Unified Guest Mode, Multi-Account Manager, XP Progress & Sync
+ * Upgraded in v1.2:
+ *  - Safari Private Mode & restricted WebView safe storage fallback (in-memory fallback)
+ *  - Per-mode progress tracking (Demos, Unlimited, Manual H, Quiz, React) + XP & Chemist Rank
+ *  - Local account switcher (listLocalAccounts), Sign Out & 1-tap JSON backup export/import
  */
 (function (global) {
   'use strict';
 
-  // OPTIONAL: Paste your free Supabase project URL & public anon key to enable live cloud sync.
-  // Table SQL: create table user_profiles (username text primary key, pin_hash text, payload jsonb, updated_at timestamptz default now());
   const CLOUD_CONFIG = {
-    supabaseUrl: '',     // e.g. 'https://your-project.supabase.co'
-    supabaseAnonKey: ''  // e.g. 'eyJhbGciOi...'
+    supabaseUrl: '',     // Optional Supabase URL
+    supabaseAnonKey: ''  // Optional Supabase Anon Key
   };
 
   const SESSION_KEY = 'vh_session_v4';
   const ACCOUNTS_KEY = 'vh_local_accounts_v4';
   const GUEST_DATA_KEY = 'vh_guest_data_v4';
+  const memStore = new Map();
+
+  function safeGet(key) {
+    try { return localStorage.getItem(key); } catch (_) { return memStore.get(key) || null; }
+  }
+  function safeSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); }
+  }
 
   const DEFAULT_DATA = () => ({
     savedMolecules: [],
@@ -25,9 +31,20 @@
     discoveries: [],
     completedChallenges: [],
     completedDemos: [],
+    solves: { demo: 0, unlimited: 0, manualh: 0, builder: 0, react: 0, quiz: 0 },
+    xp: 0,
     prefs: { paperTheme: false, bilingualTH: false },
     updatedAt: Date.now()
   });
+
+  const RANKS = [
+    { lv: 1, min: 0,    title: 'Lab Apprentice' },
+    { lv: 2, min: 80,   title: 'Bond Builder' },
+    { lv: 3, min: 200,  title: 'Isomer Explorer' },
+    { lv: 4, min: 400,  title: 'IUPAC Specialist' },
+    { lv: 5, min: 700,  title: 'Synthesis Alchemist' },
+    { lv: 6, min: 1100, title: 'Organic Master' }
+  ];
 
   const listeners = new Set();
   let session = { mode: 'guest', username: 'Guest', email: '', pinHash: '' };
@@ -42,8 +59,8 @@
   }
 
   function hasCloud() { return !!(CLOUD_CONFIG.supabaseUrl && CLOUD_CONFIG.supabaseAnonKey); }
-  function readJSON(key, fb) { try { return JSON.parse(localStorage.getItem(key) || 'null') || fb; } catch (_) { return fb; } }
-  function writeJSON(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {} }
+  function readJSON(key, fb) { try { return JSON.parse(safeGet(key) || 'null') || fb; } catch (_) { return fb; } }
+  function writeJSON(key, val) { try { safeSet(key, JSON.stringify(val)); } catch (_) {} }
 
   function normalizeData(raw) {
     const base = DEFAULT_DATA();
@@ -54,6 +71,8 @@
       discoveries: Array.isArray(raw.discoveries) ? raw.discoveries : [],
       completedChallenges: Array.isArray(raw.completedChallenges) ? raw.completedChallenges : [],
       completedDemos: Array.isArray(raw.completedDemos) ? raw.completedDemos : [],
+      solves: Object.assign(base.solves, raw.solves || {}),
+      xp: Number(raw.xp) || 0,
       prefs: Object.assign(base.prefs, raw.prefs || {}),
       updatedAt: Number(raw.updatedAt) || Date.now()
     };
@@ -64,6 +83,8 @@
     out.discoveries = [...new Set([...out.discoveries, ...inc.discoveries])];
     out.completedChallenges = [...new Set([...out.completedChallenges, ...inc.completedChallenges])];
     out.completedDemos = [...new Set([...out.completedDemos, ...inc.completedDemos])];
+    for (const k of Object.keys(out.solves)) out.solves[k] = Math.max(out.solves[k] || 0, inc.solves[k] || 0);
+    out.xp = Math.max(out.xp, inc.xp);
     for (const [k, v] of Object.entries(inc.mastery)) {
       if (!out.mastery[k] || (v.box || 1) > (out.mastery[k].box || 1)) out.mastery[k] = v;
     }
@@ -135,22 +156,24 @@
   }
 
   async function registerAccount(usernameRaw, pinRaw, emailRaw = '') {
-    const username = String(usernameRaw || '').trim(), pin = String(pinRaw || '').trim();
+    const username = String(usernameRaw || '').trim(), pin = String(pinRaw || '').trim(), email = String(emailRaw || '').trim();
     if (username.length < 2) return { ok: false, msg: 'Username must be at least 2 characters.' };
+    if (!/^[a-zA-Z0-9ก-๛._\-\s]{2,24}$/.test(username)) return { ok: false, msg: 'Use 2–24 letters, numbers, dots, or underscores.' };
     if (pin.length < 4) return { ok: false, msg: 'Password / PIN must be at least 4 characters.' };
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, msg: 'Please enter a valid email address (or leave it blank).' };
 
     const key = username.toLowerCase(), pinHash = simpleHash(`${key}:${pin}`);
     const accs = readJSON(ACCOUNTS_KEY, {});
     if (accs[key]) return { ok: false, msg: 'Username already exists on this device — tap Sign In instead.' };
 
-    const guestSnapshot = normalizeData(data);
-    session = { mode: 'account', username, email: String(emailRaw || '').trim(), pinHash };
-    data = guestSnapshot;
+    const currentSnapshot = normalizeData(data);
+    session = { mode: 'account', username, email, pinHash };
+    data = currentSnapshot;
     persistLocal();
     if (hasCloud()) await pushToCloud();
-    else cloudStatus = 'Account Ready (Use Sync Code for other devices)';
+    else cloudStatus = 'Account Active (Device + Sync Code)';
     emit();
-    return { ok: true, msg: `Welcome, ${username}! Guest progress merged into your account.` };
+    return { ok: true, msg: `Welcome, ${username}! Progress saved to your new account.` };
   }
 
   async function signInAccount(usernameRaw, pinRaw) {
@@ -164,7 +187,7 @@
       const cloudRes = await pullFromCloud(username, pinHash);
       if (cloudRes && cloudRes.authError) return { ok: false, msg: 'Incorrect password / PIN.' };
       if (cloudRes && cloudRes.payload) {
-        session = { mode: 'account', username, email: '', pinHash };
+        session = { mode: 'account', username, email: accs[key]?.email || '', pinHash };
         data = mergeProgress(cloudRes.payload, accs[key] ? accs[key].data : {});
         cloudStatus = 'Cloud Synced ✓';
         persistLocal(); emit();
@@ -172,7 +195,7 @@
       }
     }
 
-    if (!accs[key]) return { ok: false, msg: 'Account not found on this device. Register or paste a Sync Code!' };
+    if (!accs[key]) return { ok: false, msg: 'Account not found on this device. Create Account or paste a Sync Code!' };
     if (accs[key].pinHash !== pinHash) return { ok: false, msg: 'Incorrect password / PIN.' };
 
     session = { mode: 'account', username: accs[key].username, email: accs[key].email || '', pinHash };
@@ -180,6 +203,15 @@
     cloudStatus = hasCloud() ? 'Cloud Ready' : 'Device Account (Sync Code Ready)';
     persistLocal(); emit();
     return { ok: true, msg: `Welcome back, ${session.username}!` };
+  }
+
+  function listLocalAccounts() {
+    const accs = readJSON(ACCOUNTS_KEY, {});
+    return Object.values(accs).map(a => ({
+      username: a.username,
+      xp: Number(a.data?.xp) || 0,
+      discoveries: Array.isArray(a.data?.discoveries) ? a.data.discoveries.length : 0
+    }));
   }
 
   function switchToGuest() {
@@ -230,6 +262,30 @@
     emit();
   }
 
+  function getProgressSummary() {
+    const computedXp = Math.max(
+      data.xp || 0,
+      (data.discoveries.length * 10) +
+      (data.completedChallenges.length * 25) +
+      (data.completedDemos.length * 15) +
+      ((data.solves.unlimited || 0) * 15) +
+      ((data.solves.manualh || 0) * 15) +
+      (Object.keys(data.mastery).length * 20)
+    );
+    let rank = RANKS[0], next = RANKS[1] || null;
+    for (let i = 0; i < RANKS.length; i++) {
+      if (computedXp >= RANKS[i].min) { rank = RANKS[i]; next = RANKS[i + 1] || null; }
+    }
+    const pct = next ? Math.min(100, Math.round(((computedXp - rank.min) / (next.min - rank.min)) * 100)) : 100;
+    return {
+      xp: computedXp, level: rank.lv, rankTitle: rank.title,
+      nextXp: next ? next.min : computedXp, pct,
+      solves: { ...data.solves },
+      demosDone: data.completedDemos.length,
+      challengesDone: data.completedChallenges.length
+    };
+  }
+
   function getStatus() {
     return {
       mode: session.mode,
@@ -237,6 +293,7 @@
       email: session.email || '',
       cloudEnabled: hasCloud(),
       cloudStatus,
+      progress: getProgressSummary(),
       stats: {
         savedCount: data.savedMolecules.length,
         discoveredCount: data.discoveries.length,
@@ -273,6 +330,8 @@
   global.ChemStorage = {
     getData: () => data,
     getStatus,
+    getProgressSummary,
+    listLocalAccounts,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     registerAccount,
     signInAccount,
@@ -284,12 +343,17 @@
     setSavedMolecules: (list) => savePatch(d => { d.savedMolecules = list.slice(0, 100); }),
     getMastery: () => data.mastery,
     setMastery: (m) => savePatch(d => { d.mastery = m; }),
-    recordDiscovery: (key) => { const k = String(key || '').trim().toLowerCase(); if (k && !data.discoveries.includes(k)) savePatch(d => { d.discoveries.push(k); }); },
+    recordDiscovery: (key) => { const k = String(key || '').trim().toLowerCase(); if (k && !data.discoveries.includes(k)) savePatch(d => { d.discoveries.push(k); d.xp = (d.xp || 0) + 10; }); },
     getDiscoveries: () => data.discoveries,
-    recordChallengeDone: (id) => { if (!id || data.completedChallenges.includes(id)) return; savePatch(d => { d.completedChallenges.push(id); }); },
+    recordChallengeDone: (id) => { if (!id || data.completedChallenges.includes(id)) return; savePatch(d => { d.completedChallenges.push(id); d.xp = (d.xp || 0) + 25; }); },
     getCompletedChallenges: () => data.completedChallenges,
+    recordSolve: (mode, demoIdx = null) => savePatch(d => {
+      if (d.solves[mode] !== undefined) d.solves[mode] += 1;
+      if (mode === 'demo' && demoIdx !== null && !d.completedDemos.includes(demoIdx)) d.completedDemos.push(demoIdx);
+      d.xp = (d.xp || 0) + 15;
+    }),
     getPrefs: () => data.prefs,
     setPref: (k, v) => savePatch(d => { d.prefs[k] = v; }),
-    version: '1.1.0'
+    version: '1.2.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

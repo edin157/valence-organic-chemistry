@@ -1,15 +1,9 @@
 /**
- * app.js v5.0 — Slim Valence Organic Chemistry 6-Mode PWA Orchestrator
- * Delegates:
- *  - Thai resolution → chem_i18n_th.js (ChemI18nTH)
- *  - Smooth theme shift, SVG palette sync, demo ✓ & tutorial hand → ui_enhancements.js (ChemUI)
- *  - Puzzles & geometry → puzzles.js (ChemPuzzles)
- *  - Skeletal / Straight-Chain Full C&H SVG rendering → svg_renderer.js (ChemRender)
- *  - Persistence, Guest/Account & Sync → storage_sync.js (ChemStorage)
- *  - Compounds + Blue Book 2013 → compounds.js + compounds_bluebook.js
- *  - Nomenclature (IUPAC 2013) → nomenclature_data.js + nomenclature.js
- *  - Reverse Builder → builder_layout.js + builder_engine.js
- *  - 3D Viewer, React Mode (+ Universal Engine) & Quiz Mode
+ * app.js v5.2 — Valence Organic Chemistry 6-Mode PWA Orchestrator
+ * Features:
+ *  - Integrates tutorial_hand.js v2.0 for first-time tutorials across ALL 6 modes
+ *  - 10-second level timer that glows the Hint button (.hint-glow) on unsolved levels
+ *  - 10 Unlimited topics + 16 categorized Manual H levels + XP/Rank Account Dashboard
  */
 (() => {
   'use strict';
@@ -27,7 +21,10 @@
   const P = window.ChemPuzzles || {};
   const R = window.ChemRender || {};
   const UI = window.ChemUI || {};
+  const TH = window.TutorialHand || {};
   const DEMOS = P.DEMOS || [];
+  const UNLIMITED_TOPICS = P.UNLIMITED_TOPICS || [];
+  const MANUAL_H_TOPICS = P.MANUAL_H_TOPICS || [];
   const MANUAL_H_LEVELS = P.MANUAL_H_LEVELS || [];
   const FG_TH = P.FG_TH || {};
   const getBridgeDir = P.getBridgeDir || (() => null);
@@ -75,11 +72,12 @@
     rows:5, cols:5, nodes:[], edges:new Map(), nextNodeId:100,
     undoStack:[], redoStack:[], zoom:1, panX:0, panY:0,
     demoIndex:0, autoPlayTimer:null, virtualCursor:null,
-    unlimitedSize:'medium', unlimitedSolution:[], manualHIndex:0, manualHHeavySol:[],
+    unlimitedSize:'medium', unlimitedSolution:[], manualHTopic:'ALL', manualHIndex:0, manualHHeavySol:[],
     builderSubmode:'edit', builderSavedEdges:null, builderSkeletalTab:'auto', builderImageDataUrl:null, traceUnderlayActive:false,
     isomerLayouts:[], isomerIdx:0,
     drawTool:'pen', drawStrokes:[], drawStamps:[], drawActions:[], activeStroke:null,
     drag:null, inlineTarget:null, selectedAtomId:null, popoverAtomId:null, movingAtomId:null, hintPair:null,
+    hintGlowTimer:null, hintGlowActive:false,
     solvedBannerDismissed:false, wasSolved:false
   };
 
@@ -122,6 +120,32 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { boardToast.className = ''; }, 2600);
   }
 
+  /* --- 10-SECOND HINT BUTTON GLOW TIMER --- */
+  function applyHintGlowDOM() {
+    const subHint = subbar.querySelector('[data-act="hint"]');
+    if (subHint) subHint.classList.toggle('hint-glow', state.hintGlowActive && state.mode !== 'quiz');
+    const qHint = $('qsHintBtn');
+    if (qHint) qHint.classList.toggle('hint-glow', state.hintGlowActive && state.mode === 'quiz');
+  }
+  function stopHintGlow() {
+    clearTimeout(state.hintGlowTimer);
+    state.hintGlowTimer = null;
+    state.hintGlowActive = false;
+    applyHintGlowDOM();
+  }
+  function scheduleHintGlow() {
+    stopHintGlow();
+    const playable =
+      state.mode === 'demo' || state.mode === 'unlimited' || state.mode === 'manualh' ||
+      (state.mode === 'builder' && state.builderSubmode === 'play') || state.mode === 'quiz';
+    if (!playable) return;
+    state.hintGlowTimer = setTimeout(() => {
+      if (state.mode !== 'quiz' && state.wasSolved) return;
+      state.hintGlowActive = true;
+      applyHintGlowDOM();
+    }, 10000);
+  }
+
   function applySavedPrefs() {
     if (!window.ChemStorage) return;
     const p = window.ChemStorage.getPrefs();
@@ -161,7 +185,7 @@
 
   const SVG_W = 760, SVG_H = 520;
   function getViewBox() { const vw = SVG_W / state.zoom, vh = SVG_H / state.zoom; return { vx:(SVG_W - vw)/2 + state.panX, vy:(SVG_H - vh)/2 + state.panY, vw, vh }; }
-  function applyZoomViewBox() { const { vx, vy, vw, vh } = getViewBox(); boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`); zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`; if (UI.repositionHand) UI.repositionHand(); }
+  function applyZoomViewBox() { const { vx, vy, vw, vh } = getViewBox(); boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`); zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`; if (TH.reposition) TH.reposition(); }
   function resetZoom() { state.zoom = 1; state.panX = 0; state.panY = 0; applyZoomViewBox(); }
   function getLayout() { const step = Math.min(state.cols > 1 ? (SVG_W - 104) / (state.cols - 1) : SVG_W, state.rows > 1 ? (SVG_H - 88) / (state.rows - 1) : SVG_H, 96); return { step, ox:(SVG_W - step*(state.cols-1))/2, oy:(SVG_H - step*(state.rows-1))/2, nodeR:Math.max(12, Math.min(25, step*0.31)) }; }
   function cellToXY(r, c) { const { step, ox, oy } = getLayout(); return { x:ox + c*step, y:oy + r*step }; }
@@ -253,15 +277,39 @@
   const computeCondensed = (info) => info.connected ? computeCondensedFromGraph(info.nodes, info.adj, info.rings) : '—';
   const computeCondensedForLayout = (layout) => { const info = R.analyzeLayout ? R.analyzeLayout(layout) : { nodes:[], adj:new Map(), rings:0 }; return computeCondensedFromGraph(info.nodes, info.adj, info.rings); };
 
-  /* --- RESONANCE, HINTS & FIRST-DEMO HAND --- */
+  /* --- PER-MODE FIRST-TIME TUTORIALS (via tutorial_hand.js v2.0) --- */
   function orientHCIds(aId, bId) { const na = getNode(aId), nb = getNode(bId); return (na && nb && nb.el === 'H' && na.el !== 'H') ? [bId, aId] : [aId, bId]; }
-  function maybeStartFirstDemoGuide(delay = 280) {
-    if (!UI.showHand || state.mode !== 'demo' || state.demoIndex !== 0 || UI.hasCompletedFirstDemo() || state.edges.size > 0 || !DEMOS[0]) return;
-    const miss = (DEMOS[0].solution || []).filter(([a,b,o]) => ((state.edges.get(edgeKey(a,b))||{order:0}).order) < o);
-    if (!miss.length) return;
-    const hc = miss.find(([a,b]) => { const na = getNode(a), nb = getNode(b); return na && nb && ((na.el==='H'&&nb.el==='C')||(na.el==='C'&&nb.el==='H')); }) || miss[0];
-    const [fromId, toId] = orientHCIds(hc[0], hc[1]), nf = getNode(fromId), nt = getNode(toId);
-    if (nf && nt) UI.showHand({ nodeId:fromId }, { nodeId:toId }, { label:`Drag ${nf.el} → ${nt.el} to bond`, delay, isFirstDemoGuide:true });
+  function findOpenCellNear(atom) {
+    for (const st of [1, 2]) for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]]) {
+      const nr = atom.r + dr*st, nc = atom.c + dc*st;
+      if (nr<0||nr>=state.rows||nc<0||nc>=state.cols||getNodeAtCell(nr,nc)||onInteriorEdge(nr,nc)) continue;
+      if (isClear(atom, { id:-999, r:nr, c:nc, el:'H', valence:1 }) && !wouldCross(atom, { id:-999, r:nr, c:nc })) return { r:nr, c:nc };
+    }
+    return null;
+  }
+
+  function triggerModeTutorialIfFirstTime(mode = state.mode, delay = 320) {
+    if (!TH.startModeTutorial || TH.hasSeenMode(mode)) return;
+    if (mode === 'demo' && state.demoIndex === 0 && state.edges.size === 0 && DEMOS[0]) {
+      const miss = (DEMOS[0].solution || []).filter(([a,b,o]) => ((state.edges.get(edgeKey(a,b))||{order:0}).order) < o);
+      if (!miss.length) return;
+      const hc = miss.find(([a,b]) => { const na=getNode(a), nb=getNode(b); return na&&nb&&((na.el==='H'&&nb.el==='C')||(na.el==='C'&&nb.el==='H')); }) || miss[0];
+      const [fId, tId] = orientHCIds(hc[0], hc[1]), nf = getNode(fId), nt = getNode(tId);
+      if (nf && nt) TH.startModeTutorial('demo', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to bond`, delay });
+    } else if (mode === 'unlimited' && state.unlimitedSolution.length) {
+      const [a, b] = state.unlimitedSolution[0], [fId, tId] = orientHCIds(a, b), nf = getNode(fId), nt = getNode(tId);
+      if (nf && nt) TH.startModeTutorial('unlimited', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to solve!`, delay });
+    } else if (mode === 'manualh') {
+      const nh = state.nodes.find(n => n.el !== 'H'), cell = nh ? findOpenCellNear(nh) : null;
+      if (cell) TH.startModeTutorial('manualh', cell, null, { kind:'tap', label:'Tap dot to place H, then drag to bond!', delay });
+    } else if (mode === 'builder') {
+      TH.startModeTutorial('builder', { r:Math.floor(state.rows/2), c:Math.floor(state.cols/2) }, null, { kind:'tap', label:'Tap any dot to stamp C, or type a formula!', delay });
+    } else if (mode === 'react') {
+      TH.startModeTutorial('react', '#alchShelfGrid .alch-block', null, { kind:'tap', label:'Tap a compound — partners glow green!', delay:380 });
+    } else if (mode === 'quiz') {
+      const targetSel = ['#qBoxHex.show #qHexSvg', '#qBoxLewis.show #qLewSvg', '#qBoxNaming.show #qNameInput', '#qBoxCondensed.show #qCondInput', '#qBoxChoices.show .qs-choice'].find(s => document.querySelector(s));
+      if (targetSel) TH.startModeTutorial('quiz', targetSel, null, { kind:'tap', label:'Answer here, then tap ✓ Check!', delay:420 });
+    }
   }
 
   function refreshResonance(info) {
@@ -281,46 +329,39 @@
     renderAll(); showToast(`${state.resData.label} — ${state.resIdx + 1}/${state.resData.states.length}`, 'success');
   }
 
-  function clearHint() { if (state.hintPair && state.hintPair.timer) clearTimeout(state.hintPair.timer); state.hintPair = null; if (UI.hideHand) UI.hideHand(); }
-  function findOpenCellNear(atom) {
-    for (const st of [1, 2]) for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]]) {
-      const nr = atom.r + dr*st, nc = atom.c + dc*st;
-      if (nr<0||nr>=state.rows||nc<0||nc>=state.cols||getNodeAtCell(nr,nc)||onInteriorEdge(nr,nc)) continue;
-      if (isClear(atom, { id:-999, r:nr, c:nc, el:'H', valence:1 }) && !wouldCross(atom, { id:-999, r:nr, c:nc })) return { r:nr, c:nc };
-    }
-    return null;
-  }
+  function clearHint() { if (state.hintPair && state.hintPair.timer) clearTimeout(state.hintPair.timer); state.hintPair = null; if (TH.hide) TH.hide(); }
 
   function triggerSmartHint() {
-    clearHint(); let sol = null;
+    clearHint(); stopHintGlow();
+    let sol = null;
     if (state.mode === 'demo' && DEMOS[state.demoIndex]) sol = DEMOS[state.demoIndex].solution;
     else if (state.mode === 'unlimited') sol = state.unlimitedSolution;
     else if (state.mode === 'builder' && state.builderSubmode === 'play' && state.builderSavedEdges) sol = [...state.builderSavedEdges.values()].filter(e=>e.order>0).map(e=>[e.a,e.b,e.order]);
     else if (state.mode === 'manualh') {
       for (const [a,b,o] of state.manualHHeavySol) if (((state.edges.get(edgeKey(a,b))||{order:0}).order) < o) {
         const [fId, tId] = orientHCIds(a, b), nf = getNode(fId), nt = getNode(tId);
-        state.hintPair = { a:fId, b:tId, timer:setTimeout(()=>{state.hintPair=null;UI.hideHand&&UI.hideHand();renderBoard();},4200) };
+        state.hintPair = { a:fId, b:tId, timer:setTimeout(()=>{state.hintPair=null;TH.hide&&TH.hide();renderBoard();},4200) };
         showToast(`💡 Bond ${nf.el}–${nt.el} (order ${o})`, 'success'); renderBoard();
-        UI.showHand && UI.showHand({ nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el}`, delay:40, duration:4200 }); return;
+        TH.showHint && TH.showHint({ nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el}` }); return;
       }
       const nh = state.nodes.find(n=>n.el!=='H'&&(n.valence-usedValence(n.id))>0), cell = nh ? findOpenCellNear(nh) : null;
-      if (cell && UI.showHand) UI.showHand(cell, null, { kind:'tap', label:'Tap dot to place H', delay:40, duration:3800 });
+      if (cell && TH.showHint) TH.showHint(cell, null, { kind:'tap', label:'Tap dot to place H', duration:3800 });
       return showToast(nh ? `💡 ${nh.el} needs ${nh.valence-usedValence(nh.id)} more H!` : 'Already satisfied!', 'success');
     }
     if (sol) {
       const sm = new Map(sol.map(([a,b,o])=>[edgeKey(a,b),o]));
       for (const [k,e] of state.edges.entries()) if (e.order > (sm.get(k)||0)) {
         const [fId, tId] = orientHCIds(e.a, e.b), nf = getNode(fId), nt = getNode(tId);
-        state.hintPair = { a:fId, b:tId, isRemove:true, timer:setTimeout(()=>{state.hintPair=null;UI.hideHand&&UI.hideHand();renderBoard();},4200) };
+        state.hintPair = { a:fId, b:tId, isRemove:true, timer:setTimeout(()=>{state.hintPair=null;TH.hide&&TH.hide();renderBoard();},4200) };
         showToast(`💡 Reduce bond between ${nf.el} and ${nt.el}`, 'danger'); renderBoard();
-        UI.showHand && UI.showHand({ nodeId:fId }, { nodeId:tId }, { label:`Reduce ${nf.el}–${nt.el}`, isRemove:true, delay:40, duration:4200 }); return;
+        TH.showHint && TH.showHint({ nodeId:fId }, { nodeId:tId }, { label:`Reduce ${nf.el}–${nt.el}`, isRemove:true }); return;
       }
       const miss = sol.filter(([a,b,o])=>((state.edges.get(edgeKey(a,b))||{order:0}).order)<o);
       if (miss.length) {
         const [fId, tId] = orientHCIds(miss[0][0], miss[0][1]), nf = getNode(fId), nt = getNode(tId);
-        state.hintPair = { a:fId, b:tId, timer:setTimeout(()=>{state.hintPair=null;UI.hideHand&&UI.hideHand();renderBoard();},4200) };
+        state.hintPair = { a:fId, b:tId, timer:setTimeout(()=>{state.hintPair=null;TH.hide&&TH.hide();renderBoard();},4200) };
         showToast(`💡 Slide ${nf.el} → ${nt.el} (order ${miss[0][2]})`, 'success'); renderBoard();
-        UI.showHand && UI.showHand({ nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el}`, delay:40, duration:4200 }); return;
+        TH.showHint && TH.showHint({ nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el}` }); return;
       }
       showToast('Already complete!', 'success');
     }
@@ -361,7 +402,7 @@
   function closeAtomPopover() { atomPopover.classList.remove('show', 'below'); state.popoverAtomId = null; }
   function cancelMoveMode() { state.movingAtomId = null; moveHintPill.classList.remove('show'); }
   function openAtomPopover(node) {
-    UI.hideHand && UI.hideHand(); state.popoverAtomId = node.id; state.selectedAtomId = node.id;
+    TH.hide && TH.hide(); state.popoverAtomId = node.id; state.selectedAtomId = node.id;
     const p = cellToXY(node.r, node.c), pos = svgToStagePx(p.x, p.y);
     atomPopover.style.left = `${Math.max(106, Math.min(pos.w - 106, pos.px))}px`; atomPopover.style.top = `${pos.py}px`;
     atomPopover.classList.toggle('below', pos.py < 82);
@@ -385,6 +426,7 @@
     const key = edgeKey(a.id, b.id), ex = state.edges.get(key) || { a:Math.min(a.id,b.id), b:Math.max(a.id,b.id), order:0, fixed:false };
     if (ex.fixed && !(state.mode==='builder'&&state.builderSubmode==='edit')) { if (!opts.silent) showToast('🔒 Fixed bond', 'danger'); return false; }
     if (!opts.skipUndo) pushUndo(); clearHint();
+    if (state.mode === 'demo' && state.demoIndex === 0 && TH.markModeSeen) TH.markModeSeen('demo');
     if (ex.order >= 3) { state.edges.delete(key); return true; }
     if (a.valence - usedValence(a.id) <= 0 || b.valence - usedValence(b.id) <= 0) {
       if (ex.order > 0) { state.edges.delete(key); return true; }
@@ -400,7 +442,7 @@
   function resetEdges(keepF = true) { if (!keepF) { state.edges.clear(); return; } for (const [k,e] of state.edges.entries()) if (!e.fixed) state.edges.delete(k); }
 
   function switchToMode(m) {
-    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint();
+    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); stopHintGlow();
     if (window.ChemQuiz && window.ChemQuiz.stop) window.ChemQuiz.stop();
     state.mode = m; document.body.dataset.mode = m;
     document.querySelectorAll('.mode-tabs [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
@@ -408,8 +450,13 @@
     else if (m === 'unlimited') generateUnlimited(state.unlimitedSize);
     else if (m === 'manualh') loadManualH(state.manualHIndex);
     else if (m === 'builder') loadEmptyBuilder();
-    else if (m === 'react') { renderAll(); if (window.ChemReact) window.ChemReact.start(); setTimeout(() => UI.refreshAllChemSVGs && UI.refreshAllChemSVGs(), 30); }
-    else if (m === 'quiz') { renderAll(); if (window.ChemQuiz) window.ChemQuiz.start(); setTimeout(() => UI.refreshAllChemSVGs && UI.refreshAllChemSVGs(), 30); }
+    else if (m === 'react') {
+      renderAll(); if (window.ChemReact) window.ChemReact.start();
+      setTimeout(() => { UI.refreshAllChemSVGs && UI.refreshAllChemSVGs(); triggerModeTutorialIfFirstTime('react'); }, 60);
+    } else if (m === 'quiz') {
+      renderAll(); if (window.ChemQuiz) window.ChemQuiz.start(); scheduleHintGlow();
+      setTimeout(() => { UI.refreshAllChemSVGs && UI.refreshAllChemSVGs(); triggerModeTutorialIfFirstTime('quiz'); }, 90);
+    }
   }
 
   function loadDemo(idx) {
@@ -417,20 +464,22 @@
     stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom();
     state.resFP = ''; state.resHybrid = false; state.demoIndex = ((idx % DEMOS.length) + DEMOS.length) % DEMOS.length;
     document.body.dataset.mode = state.mode;
-    if (state.demoIndex > 0 && UI.markFirstDemoDone) UI.markFirstDemoDone();
+    if (state.demoIndex > 0 && TH.markModeSeen) TH.markModeSeen('demo');
     const d = DEMOS[state.demoIndex];
     state.rows = d.rows; state.cols = d.cols; state.nodes = d.nodes.map(n=>({charge:0,...n})); state.edges = new Map();
     state.selectedAtomId = null; state.solvedBannerDismissed = false; state.wasSolved = false; hideBanner(); renderAll();
-    if (state.demoIndex === 0) requestAnimationFrame(() => maybeStartFirstDemoGuide(260));
+    scheduleHintGlow();
+    if (state.demoIndex === 0) requestAnimationFrame(() => triggerModeTutorialIfFirstTime('demo', 260));
   }
   function autoCompleteDemo() {
-    stopAutoPlay(); pushUndo(); clearHint(); if (state.demoIndex === 0 && UI.markFirstDemoDone) UI.markFirstDemoDone();
+    stopAutoPlay(); pushUndo(); clearHint(); stopHintGlow();
+    if (state.demoIndex === 0 && TH.markModeSeen) TH.markModeSeen('demo');
     state.edges = new Map(); for (const [a,b,o] of DEMOS[state.demoIndex].solution) state.edges.set(edgeKey(a,b),{a:Math.min(a,b),b:Math.max(a,b),order:o,fixed:false});
     state.solvedBannerDismissed = false; renderAll();
   }
   function startAutoPlayDemo() {
-    stopAutoPlay(); const d = DEMOS[state.demoIndex]; if (state.demoIndex === 0 && UI.markFirstDemoDone) UI.markFirstDemoDone();
-    loadDemo(state.demoIndex);
+    stopAutoPlay(); const d = DEMOS[state.demoIndex]; if (state.demoIndex === 0 && TH.markModeSeen) TH.markModeSeen('demo');
+    loadDemo(state.demoIndex); stopHintGlow();
     const steps = []; for (const [a,b,o] of d.solution) for (let k=0;k<o;k++) steps.push([a,b]);
     let i = 0;
     function next() {
@@ -440,12 +489,14 @@
     }
     next();
   }
-  function generateUnlimited(size = state.unlimitedSize) {
-    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); state.unlimitedSize = size; state.resFP = ''; state.resHybrid = false;
-    const puz = P.generateUnlimitedPuzzle ? P.generateUnlimitedPuzzle(size) : null;
+  function generateUnlimited(topic = state.unlimitedSize) {
+    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); state.unlimitedSize = topic; state.resFP = ''; state.resHybrid = false;
+    const puz = P.generateUnlimitedPuzzle ? P.generateUnlimitedPuzzle(topic) : null;
     if (!puz) return loadDemo(0);
     state.rows=puz.rows; state.cols=puz.cols; state.nodes=puz.nodes; state.edges=new Map(); state.unlimitedSolution=puz.solution;
     state.selectedAtomId=null; state.solvedBannerDismissed=false; state.wasSolved=false; hideBanner(); renderAll();
+    scheduleHintGlow();
+    requestAnimationFrame(() => triggerModeTutorialIfFirstTime('unlimited', 280));
   }
   function loadManualH(idx) {
     if (!MANUAL_H_LEVELS.length) return;
@@ -453,11 +504,14 @@
     const lvl = MANUAL_H_LEVELS[((idx%MANUAL_H_LEVELS.length)+MANUAL_H_LEVELS.length)%MANUAL_H_LEVELS.length];
     state.rows=lvl.rows; state.cols=lvl.cols; state.nodes=lvl.heavy.map(n=>({charge:0,...n})); state.edges=new Map(); state.manualHHeavySol=lvl.heavySol.map(x=>[...x]);
     state.nextNodeId=100; state.selectedAtomId=null; state.solvedBannerDismissed=false; state.wasSolved=false; hideBanner(); renderAll();
+    scheduleHintGlow();
+    requestAnimationFrame(() => triggerModeTutorialIfFirstTime('manualh', 280));
   }
   function loadEmptyBuilder() {
-    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); state.resFP = ''; state.resHybrid = false;
-    state.rows=7; state.cols=9; state.nodes=[]; state.edges=new Map(); state.nextNodeId=200; state.builderSubmode='edit'; state.isomerLayouts=[]; state.selectedAtomId=null;
+    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); stopHintGlow();
+    state.resFP = ''; state.resHybrid = false; state.rows=7; state.cols=9; state.nodes=[]; state.edges=new Map(); state.nextNodeId=200; state.builderSubmode='edit'; state.isomerLayouts=[]; state.selectedAtomId=null;
     molFormulaInput.value=''; condFormulaInput.value=''; commonNameInput.value=''; hideBanner(); renderAll();
+    requestAnimationFrame(() => triggerModeTutorialIfFirstTime('builder', 320));
   }
   function setBuilderSubmode(sub) {
     hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint();
@@ -465,8 +519,12 @@
       if (state.nodes.length < 2) return showToast('Place at least 2 atoms first', 'danger');
       state.builderSavedEdges = new Map([...state.edges.entries()].map(([k,e])=>[k,{...e}]));
       resetEdges(true); state.builderSubmode='play'; state.solvedBannerDismissed=false; state.wasSolved=false; hideBanner();
-    } else { state.builderSubmode='edit'; if (state.builderSavedEdges) { state.edges=state.builderSavedEdges; state.builderSavedEdges=null; } hideBanner(); }
-    renderAll();
+      renderAll(); scheduleHintGlow();
+    } else {
+      state.builderSubmode='edit'; stopHintGlow();
+      if (state.builderSavedEdges) { state.edges=state.builderSavedEdges; state.builderSavedEdges=null; }
+      hideBanner(); renderAll();
+    }
   }
 
   function commitInlineSymbol() {
@@ -480,7 +538,7 @@
     hideInlineInput(); renderAll();
   }
   function openInlineInputAt(r, c, editNode = null) {
-    UI.hideHand && UI.hideHand(); closeAtomPopover(); state.inlineTarget = editNode ? { r, c, editNodeId:editNode.id } : { r, c };
+    TH.hide && TH.hide(); closeAtomPopover(); state.inlineTarget = editNode ? { r, c, editNodeId:editNode.id } : { r, c };
     const pos = svgToStagePx(cellToXY(r, c).x, cellToXY(r, c).y);
     inlineInputWrap.style.left = `${pos.px}px`; inlineInputWrap.style.top = `${pos.py}px`; inlineInputWrap.classList.add('show');
     inlineSymbolInput.value = editNode ? `${editNode.el}${editNode.valence!==ELEMENTS[editNode.el]?editNode.valence:''}${editNode.charge>0?'+':editNode.charge<0?'-':''}` : '';
@@ -694,14 +752,18 @@
     topSt.style.color = !info.nodes.length ? 'var(--muted)' : solved ? '#10b981' : !info.connected ? '#f59e0b' : '#38bdf8';
 
     if (solved && !isEdit && state.mode !== 'react' && state.mode !== 'quiz') {
+      stopHintGlow();
       if (!state.wasSolved) {
         if (state.mode === 'demo') {
-          if (state.demoIndex === 0 && UI.markFirstDemoDone) { UI.markFirstDemoDone(); UI.hideHand(); }
+          if (state.demoIndex === 0 && TH.markModeSeen) { TH.markModeSeen('demo'); TH.hide(); }
           if (UI.markDemoCompleted) UI.markDemoCompleted(state.demoIndex, DEMOS.length);
           renderSubbar();
         }
         state.solvedBannerDismissed = false;
-        if (window.ChemStorage) window.ChemStorage.recordDiscovery(autoName.replace(/\s*\([^)]*\)$/, ''));
+        if (window.ChemStorage) {
+          window.ChemStorage.recordDiscovery(autoName.replace(/\s*\([^)]*\)$/, ''));
+          if (window.ChemStorage.recordSolve) window.ChemStorage.recordSolve(state.mode, state.mode === 'demo' ? state.demoIndex : null);
+        }
       }
       state.wasSolved = true;
       if (!state.solvedBannerDismissed) {
@@ -731,14 +793,19 @@
       const opts = DEMOS.map((d, i) => `<option value="${i}" ${i===state.demoIndex?'selected':''}>${d.title}${UI.isDemoCompleted && UI.isDemoCompleted(i) ? ' ✓' : ''}</option>`).join('');
       subbar.innerHTML = `<div class="subbar-group"><select id="demoSelect" class="ctrl-select">${opts}</select><span id="demoProgressPill" class="demo-progress-pill${doneCnt>=DEMOS.length?' all-done':''}">✓ ${doneCnt}/${DEMOS.length}</span><span class="fg-pill">${DEMOS[state.demoIndex].group}</span></div><div class="subbar-group"><button class="btn sm" data-act="demoPrev">◀</button><button class="btn sm" data-act="demoNext">▶</button><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn primary sm" data-act="demoPlay">▶ Play <span class="th-lbl">เล่น</span></button><button class="btn emerald sm" data-act="demoComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
     } else if (state.mode === 'unlimited') {
-      subbar.innerHTML = `<div class="subbar-group"><select id="unlimitedSizeSel" class="ctrl-select"><option value="small" ${state.unlimitedSize==='small'?'selected':''}>Small (3 Heavy)</option><option value="medium" ${state.unlimitedSize==='medium'?'selected':''}>Medium (4 Heavy)</option><option value="large" ${state.unlimitedSize==='large'?'selected':''}>Large (5 Heavy)</option><option value="ring" ${state.unlimitedSize==='ring'?'selected':''}>Closed Ring</option></select><button class="btn primary sm" data-act="newUnlimited">🎲 New <span class="th-lbl">สุ่มใหม่</span></button></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="unlimitedComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
+      const uOpts = (UNLIMITED_TOPICS.length ? UNLIMITED_TOPICS : [{ id:'small', label:'Small (3 Heavy)' }, { id:'medium', label:'Medium (4 Heavy)' }, { id:'large', label:'Large (5 Heavy)' }, { id:'ring', label:'Closed Ring' }])
+        .map(t => `<option value="${t.id}" ${state.unlimitedSize===t.id?'selected':''}>${t.label}</option>`).join('');
+      subbar.innerHTML = `<div class="subbar-group"><select id="unlimitedSizeSel" class="ctrl-select">${uOpts}</select><button class="btn primary sm" data-act="newUnlimited">🎲 New <span class="th-lbl">สุ่มใหม่</span></button></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="unlimitedComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
     } else if (state.mode === 'manualh' && MANUAL_H_LEVELS.length) {
-      const opts = MANUAL_H_LEVELS.map((l, i) => `<option value="${i}" ${state.manualHIndex===i?'selected':''}>${i+1}. ${l.name}</option>`).join('');
-      subbar.innerHTML = `<div class="subbar-group"><select id="manualHSelect" class="ctrl-select">${opts}</select><span class="hint-text">Tap dot = H • Drag = bond <span class="th-lbl">(แตะจุดเพื่อวาง H • ลากเชื่อมพันธะ)</span></span></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="manualHComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="resetManualH">↺</button></div>`;
+      const tOpts = MANUAL_H_TOPICS.map(t => `<option value="${t.id}" ${state.manualHTopic===t.id?'selected':''}>${t.label}</option>`).join('');
+      const filteredLvls = MANUAL_H_LEVELS.map((l, i) => ({ l, i })).filter(x => state.manualHTopic === 'ALL' || x.l.topic === state.manualHTopic);
+      const opts = filteredLvls.map(({ l, i }, k) => `<option value="${i}" ${state.manualHIndex===i?'selected':''}>${k+1}. ${l.name}</option>`).join('');
+      subbar.innerHTML = `<div class="subbar-group">${tOpts ? `<select id="manualHTopicSel" class="ctrl-select" style="max-width:175px;">${tOpts}</select>` : ''}<select id="manualHSelect" class="ctrl-select">${opts}</select></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="manualHComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="resetManualH">↺</button></div>`;
     } else if (state.mode === 'builder') {
       subbar.innerHTML = `<div class="subbar-group"><button class="btn sm ${state.builderSubmode==='edit'?'active':''}" data-act="builderEdit">✏️ Edit <span class="th-lbl">แก้ไข</span></button><button class="btn sm ${state.builderSubmode==='play'?'active':''}" data-act="builderPlay">▶ Play <span class="th-lbl">เล่น</span></button><select id="builderPresetSel" class="ctrl-select">${buildCustomExamplesOptions()}</select><button class="btn emerald sm" data-act="openLib">📂 Saved <span class="th-lbl">คลัง</span></button></div><div class="subbar-group">${state.builderSubmode==='edit'?`<button class="btn xs" data-act="rowMinus">−R</button><button class="btn xs" data-act="rowPlus">+R</button><button class="btn xs" data-act="colMinus">−C</button><button class="btn xs" data-act="colPlus">+C</button><span class="hint-text">${state.rows}×${state.cols}</span><button class="btn danger xs" data-act="builderClear">Clear</button>`:`<button class="btn amber sm" data-act="hint">💡 Hint</button><button class="btn sm" data-act="reset">↺</button>`}</div>`;
     } else if (state.mode === 'react' && window.ChemReact) subbar.innerHTML = window.ChemReact.renderSubbarHTML();
     else if (state.mode === 'quiz' && window.ChemQuiz) subbar.innerHTML = window.ChemQuiz.renderSubbarHTML();
+    applyHintGlowDOM();
   }
 
   function renderAll() {
@@ -766,7 +833,25 @@
   function renderAccountModal() {
     if (!window.ChemStorage) return;
     const st = window.ChemStorage.getStatus();
-    accStatusBox.innerHTML = `<div><b>Current Profile:</b> <span style="color:var(--accent);">${st.username}</span> (${st.mode==='account'?'Account Mode':'Guest — This Device Only'})</div><div><b>Sync Status:</b> ${st.cloudStatus}</div><div class="hint-text">Saved Molecules: <b>${st.stats.savedCount}</b> • Discovered: <b>${st.stats.discoveredCount}</b> • Quiz Mastered: <b>${st.stats.masteryCount}</b></div>`;
+    const pr = st.progress || { xp:0, level:1, rankTitle:'Lab Apprentice', nextXp:80, pct:0, solves:{}, demosDone:0, challengesDone:0 };
+    const localAccs = window.ChemStorage.listLocalAccounts ? window.ChemStorage.listLocalAccounts() : [];
+    const chipsHtml = localAccs.length ? `<div class="hint-text" style="margin-top:4px;">Accounts on this device (tap to prefill):</div><div class="acc-acct-chips">${localAccs.map(a => `<button type="button" class="btn xs" data-pickacc="${a.username}">👤 ${a.username} (${a.xp} XP)</button>`).join('')}</div>` : '';
+    accStatusBox.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span><b>${st.username}</b> <span class="fg-pill">Lv.${pr.level} ${pr.rankTitle}</span></span>
+        <span style="font-family:var(--font-mono);font-weight:800;color:#10b981;">${pr.xp} / ${pr.nextXp} XP</span>
+      </div>
+      <div class="acc-xp-bar"><div class="acc-xp-fill" style="width:${pr.pct}%;"></div></div>
+      <div class="hint-text">${st.mode==='account'?'Account Mode':'Guest — This Device Only'} • ${st.cloudStatus}</div>
+      <div class="acc-stat-grid">
+        <div class="acc-stat-pill"><b>${st.stats.discoveredCount}</b><span>Discovered</span></div>
+        <div class="acc-stat-pill"><b>${pr.demosDone}/${DEMOS.length}</b><span>Demos</span></div>
+        <div class="acc-stat-pill"><b>${pr.solves.unlimited || 0}</b><span>Unlimited</span></div>
+        <div class="acc-stat-pill"><b>${pr.solves.manualh || 0}</b><span>Manual H</span></div>
+        <div class="acc-stat-pill"><b>${st.stats.masteryCount}</b><span>Quiz Mastered</span></div>
+        <div class="acc-stat-pill"><b>${st.stats.savedCount}</b><span>Saved Mols</span></div>
+      </div>
+      ${chipsHtml}`;
   }
 
   /* --- POINTERS & EVENTS --- */
@@ -784,7 +869,7 @@
   const boardPtrs = new Map(); let pinchStartDist = 0, pinchStartZoom = 1, panLastMid = null;
   boardSvg.addEventListener('pointerdown', (ev) => {
     if (ev.button === 2) return;
-    if (UI.pauseHandForInteraction) UI.pauseHandForInteraction(() => { if (!state.drag) maybeStartFirstDemoGuide(0); });
+    if (TH.pauseForInteraction) TH.pauseForInteraction(() => { if (!state.drag) triggerModeTutorialIfFirstTime('demo', 0); });
     stopAutoPlay(); boardPtrs.set(ev.pointerId, { x:ev.clientX, y:ev.clientY });
     try { boardSvg.setPointerCapture(ev.pointerId); } catch (_) {}
     if (boardPtrs.size === 2) { state.drag = null; hideInlineInput(); closeAtomPopover(); const [p1, p2] = [...boardPtrs.values()]; pinchStartDist = Math.hypot(p2.x-p1.x,p2.y-p1.y)||1; pinchStartZoom = state.zoom; panLastMid = { x:(p1.x+p2.x)/2, y:(p1.y+p2.y)/2 }; return; }
@@ -838,20 +923,26 @@
   document.querySelectorAll('.chem-kbd').forEach(bar => bar.addEventListener('pointerdown', (ev) => { const btn = ev.target.closest('[data-ins]'); if (!btn) return; ev.preventDefault(); insertAtCursor($(bar.dataset.target), btn.dataset.ins); }));
   if (condFormulaInput) condFormulaInput.addEventListener('input', () => { const pos = condFormulaInput.selectionStart ?? condFormulaInput.value.length, b = condFormulaInput.value, a = b.replace(/===/g, '≡').replace(/#/g, '≡'); if (a !== b) { condFormulaInput.value = a; condFormulaInput.setSelectionRange(Math.max(0, pos-(b.length-a.length)), Math.max(0, pos-(b.length-a.length))); } });
 
+  // Quiz Hint Glow lifecycle hooks
+  if ($('qsHintBtn')) $('qsHintBtn').addEventListener('click', stopHintGlow);
+  if ($('qsNextBtn')) $('qsNextBtn').addEventListener('click', () => setTimeout(scheduleHintGlow, 50));
+  if ($('qsSkipBtn')) $('qsSkipBtn').addEventListener('click', () => setTimeout(scheduleHintGlow, 50));
+
   document.querySelectorAll('.mode-tabs [data-mode]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mode !== state.mode) switchToMode(btn.dataset.mode); }));
   toggleThemeBtn.addEventListener('click', () => { const next = !document.body.classList.contains('paper-theme'); if (UI.triggerSmoothThemeShift) UI.triggerSmoothThemeShift(next, toggleThemeBtn, renderAll); else { document.body.classList.toggle('paper-theme', next); renderAll(); } });
   toggleLangBtn.addEventListener('click', () => { const next = !document.body.classList.contains('show-th'); document.body.classList.toggle('show-th', next); toggleLangBtn.classList.toggle('active', next); if (window.ChemStorage) window.ChemStorage.setPref('bilingualTH', next); });
   installAppBtn.addEventListener('click', async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; installAppBtn.style.display = 'none'; });
 
-  $('openChemDexBtn').addEventListener('click', () => { UI.hideHand && UI.hideHand(); renderChemDex(); chemDexModal.classList.add('show'); });
+  $('openChemDexBtn').addEventListener('click', () => { TH.hide && TH.hide(); renderChemDex(); chemDexModal.classList.add('show'); });
   $('closeDexBtn').addEventListener('click', () => chemDexModal.classList.remove('show'));
   chemDexModal.addEventListener('click', (e) => { if (e.target === chemDexModal) chemDexModal.classList.remove('show'); });
   dexSearchInp.addEventListener('input', renderChemDex);
   dexGrid.addEventListener('click', (ev) => { const card = ev.target.closest('[data-dexidx]'); if (!card || !window.ChemBuilder) return; const it = (window.CUSTOM_COMPOUNDS || [])[Number(card.dataset.dexidx)]; if (!it) return; chemDexModal.classList.remove('show'); switchToMode('builder'); applyBuiltLayout(window.ChemBuilder.buildFromSpec(it.build), it.display || it.iupac); });
 
-  openAccountBtn.addEventListener('click', () => { UI.hideHand && UI.hideHand(); accMsg.textContent = ''; renderAccountModal(); accountModal.classList.add('show'); });
+  openAccountBtn.addEventListener('click', () => { TH.hide && TH.hide(); accMsg.textContent = ''; renderAccountModal(); accountModal.classList.add('show'); });
   $('closeAccBtn').addEventListener('click', () => accountModal.classList.remove('show'));
   accountModal.addEventListener('click', (e) => { if (e.target === accountModal) accountModal.classList.remove('show'); });
+  accStatusBox.addEventListener('click', (ev) => { const b = ev.target.closest('[data-pickacc]'); if (b) { $('accUserInp').value = b.dataset.pickacc; $('accPinInp').focus(); } });
   $('accRegBtn').addEventListener('click', async () => { const res = await window.ChemStorage.registerAccount($('accUserInp').value, $('accPinInp').value, $('accEmailInp').value); accMsg.textContent = res.msg; accMsg.style.color = res.ok ? '#10b981' : '#ef4444'; syncAccountBadge(); });
   $('accSignInBtn').addEventListener('click', async () => { const res = await window.ChemStorage.signInAccount($('accUserInp').value, $('accPinInp').value); accMsg.textContent = res.msg; accMsg.style.color = res.ok ? '#10b981' : '#ef4444'; syncAccountBadge(); applySavedPrefs(); });
   $('accGuestBtn').addEventListener('click', () => { const res = window.ChemStorage.switchToGuest(); accMsg.textContent = res.msg; accMsg.style.color = '#38bdf8'; syncAccountBadge(); applySavedPrefs(); });
@@ -880,7 +971,7 @@
   ['polarity3dBtn','mPolarity3dBtn'].forEach(id => $(id).addEventListener('click', () => { if (!window.Chem3D) return; window.Chem3D.setOptions({ polarityMode:!window.Chem3D.getOptions().polarityMode }); sync3DControls(); }));
   ['reset3dBtn','mReset3dBtn'].forEach(id => $(id).addEventListener('click', () => window.Chem3D && window.Chem3D.resetCamera()));
   $('mZoomIn3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(1.18)); $('mZoomOut3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(0.85));
-  $('expand3dBtn').addEventListener('click', () => { UI.hideHand && UI.hideHand(); modal3d.classList.add('show'); setTimeout(() => syncViewerLayers(), 20); });
+  $('expand3dBtn').addEventListener('click', () => { TH.hide && TH.hide(); modal3d.classList.add('show'); setTimeout(() => syncViewerLayers(), 20); });
   $('close3dModalBtn').addEventListener('click', () => modal3d.classList.remove('show'));
   modal3d.addEventListener('click', (e) => { if (e.target === modal3d) modal3d.classList.remove('show'); });
 
@@ -942,25 +1033,28 @@
 
   subbar.addEventListener('click', (ev) => {
     const rb = ev.target.closest('[data-ract]'); if (rb && window.ChemReact && rb.dataset.ract === 'challenge') { window.ChemReact.toggleChallenge(); return; }
-    const qm = ev.target.closest('[data-qmode]'); if (qm && window.ChemQuiz) { window.ChemQuiz.setGameMode(qm.dataset.qmode); renderSubbar(); return; }
-    const qb = ev.target.closest('[data-qact]'); if (qb && window.ChemQuiz) { if (qb.dataset.qact==='newQ') window.ChemQuiz.start(); else if (qb.dataset.qact==='resetMastery') { window.ChemQuiz.resetMastery(); showToast('Mastery reset','success'); } return; }
+    const qm = ev.target.closest('[data-qmode]'); if (qm && window.ChemQuiz) { window.ChemQuiz.setGameMode(qm.dataset.qmode); renderSubbar(); scheduleHintGlow(); return; }
+    const qb = ev.target.closest('[data-qact]'); if (qb && window.ChemQuiz) { if (qb.dataset.qact==='newQ') { window.ChemQuiz.start(); scheduleHintGlow(); } else if (qb.dataset.qact==='resetMastery') { window.ChemQuiz.resetMastery(); showToast('Mastery reset','success'); } return; }
     const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
     if (a==='demoPrev') loadDemo(state.demoIndex-1); else if (a==='demoNext') loadDemo(state.demoIndex+1); else if (a==='demoPlay') startAutoPlayDemo(); else if (a==='demoComplete') autoCompleteDemo();
-    else if (a==='newUnlimited') generateUnlimited(state.unlimitedSize); else if (a==='unlimitedComplete') { pushUndo(); clearHint(); state.edges=new Map(); for (const [x,y,o] of state.unlimitedSolution) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
-    else if (a==='manualHComplete') { pushUndo(); clearHint(); state.nodes=state.nodes.filter(n=>!n.userPlaced); state.edges=new Map(); for (const [x,y,o] of state.manualHHeavySol) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); autoFillHydrogensOnBoard(); }
+    else if (a==='newUnlimited') generateUnlimited(state.unlimitedSize);
+    else if (a==='unlimitedComplete') { pushUndo(); clearHint(); stopHintGlow(); state.edges=new Map(); for (const [x,y,o] of state.unlimitedSolution) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
+    else if (a==='manualHComplete') { pushUndo(); clearHint(); stopHintGlow(); state.nodes=state.nodes.filter(n=>!n.userPlaced); state.edges=new Map(); for (const [x,y,o] of state.manualHHeavySol) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); autoFillHydrogensOnBoard(); }
     else if (a==='resetManualH') loadManualH(state.manualHIndex);
     else if (a==='builderEdit') setBuilderSubmode('edit'); else if (a==='builderPlay') setBuilderSubmode('play'); else if (a==='builderClear') loadEmptyBuilder();
-    else if (a==='openLib') { UI.hideHand && UI.hideHand(); renderLib(); libraryModal.classList.add('show'); }
+    else if (a==='openLib') { TH.hide && TH.hide(); renderLib(); libraryModal.classList.add('show'); }
     else if (a==='rowPlus') resizeGrid(1,0); else if (a==='rowMinus') resizeGrid(-1,0); else if (a==='colPlus') resizeGrid(0,1); else if (a==='colMinus') resizeGrid(0,-1);
-    else if (a==='hint') triggerSmartHint(); else if (a==='reset') { stopAutoPlay(); pushUndo(); clearHint(); resetEdges(true); state.solvedBannerDismissed=false; renderAll(); if (state.mode==='demo'&&state.demoIndex===0) maybeStartFirstDemoGuide(180); }
+    else if (a==='hint') triggerSmartHint();
+    else if (a==='reset') { stopAutoPlay(); pushUndo(); clearHint(); resetEdges(true); state.solvedBannerDismissed=false; renderAll(); scheduleHintGlow(); if (state.mode==='demo'&&state.demoIndex===0) triggerModeTutorialIfFirstTime('demo', 180); }
   });
   subbar.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.id==='demoSelect') loadDemo(Number(t.value));
     else if (t.id==='unlimitedSizeSel') generateUnlimited(t.value);
+    else if (t.id==='manualHTopicSel') { state.manualHTopic = t.value; const first = MANUAL_H_LEVELS.findIndex(l => state.manualHTopic === 'ALL' || l.topic === state.manualHTopic); loadManualH(first >= 0 ? first : 0); }
     else if (t.id==='manualHSelect') loadManualH(Number(t.value));
     else if (t.id==='builderPresetSel' && t.value !== '') { const item = (window.CUSTOM_COMPOUNDS || [])[Number(t.value)]; if (item && window.ChemBuilder) applyBuiltLayout(window.ChemBuilder.buildFromSpec(item.build), item.display || item.iupac); }
-    else if (t.id==='quizCatSel' && window.ChemQuiz) window.ChemQuiz.setCategory(t.value);
+    else if (t.id==='quizCatSel' && window.ChemQuiz) { window.ChemQuiz.setCategory(t.value); scheduleHintGlow(); }
   });
   bannerActions.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-banner]'); if (!b) return; const a = b.dataset.banner;
@@ -974,11 +1068,11 @@
   });
 
   // Console debug helpers
-  window.resetValenceTutorial = () => { UI.resetFirstDemoFlag && UI.resetFirstDemoFlag(); loadDemo(0); };
+  window.resetValenceTutorial = () => { TH.resetAllTutorials && TH.resetAllTutorials(); loadDemo(0); };
   window.resetDemoCheckmarks = () => { UI.clearDemoCheckmarks && UI.clearDemoCheckmarks(); renderAll(); };
 
   // Init Modules
-  if (UI.attachHandContext) UI.attachHandContext({ boardSvg, getNode, cellToXY, svgToStagePx, isHiddenMode: () => state.mode === 'react' || state.mode === 'quiz' });
+  if (TH.attachBoardContext) TH.attachBoardContext({ boardSvg, getNode, cellToXY, svgToStagePx });
   if (UI.setupQuizReactObservers) UI.setupQuizReactObservers(quizScreen, reactScreen, showToast);
   if (window.ChemReact && window.ChemReact.init) {
     window.ChemReact.init({

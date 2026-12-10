@@ -1,10 +1,10 @@
 /**
- * svg_renderer.js v1.2 — Shared Skeletal, Condensed & Overlap-Free Lewis SVG Renderer
- * New in v1.2:
- *  - Straight horizontal chain & orthogonal H layout for style === 'full' (Full C&H)
- *    on acyclic molecules so chains read cleanly left-to-right
- *  - Keeps exact preserved coordinates when opts.preserveCoords = true (cis/trans)
- *  - Keeps 26-pass radial gap + spring repulsion for style === 'lewis'
+ * svg_renderer.js v1.3 — Shared Skeletal, Condensed & Overlap-Free Full C&H / Lewis SVG Renderer
+ * New in v1.3:
+ *  - Ring-Outward Hydrogen Fanning: detects ring centroids (via SSSR or cycleNodes) so H atoms
+ *    on closed rings (Cyclobutane, Cyclohexane, Benzene, Pyridine, Oxirane, Tetralin…) always
+ *    point cleanly OUTWARD (with symmetric V-horns for ring CH₂) and never tuck into ring crevices!
+ *  - Global collision checks on branched straight chains + bond-segment repulsion in spring pass
  */
 (function (global) {
   'use strict';
@@ -80,12 +80,19 @@
     };
   }
 
+  function ptSegDist2D(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    if (l2 < 1e-6) return { d: Math.hypot(px - ax, py - ay), cx: ax, cy: ay };
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+    const cx = ax + t * dx, cy = ay + t * dy;
+    return { d: Math.hypot(px - cx, py - cy), cx, cy };
+  }
+
   function layoutStraightFullCoords(info) {
     const getN = (id) => info.nodes.find(n => n.id === id);
     const heavy = info.nodes.filter(n => n.el !== 'H');
     if (!heavy.length || info.rings > 0) return null;
 
-    // Find longest heavy-atom path
     const hIds = heavy.map(n => n.id), hSet = new Set(hIds);
     const hAdj = new Map(hIds.map(id => [id, (info.adj.get(id) || []).filter(nb => hSet.has(nb.to)).map(nb => nb.to)]));
     let bestPath = [hIds[0]];
@@ -97,52 +104,52 @@
     }
     for (const s of hIds) dfs(s, [s], new Set([s]));
 
-    const pos = new Map(), placedHeavy = new Set();
-    const step = 1.05;
-    bestPath.forEach((id, i) => { pos.set(id, { x: i * step, y: 0 }); placedHeavy.add(id); });
-
-    // Place side-chain heavy atoms cleanly above/below
+    // If heavily branched (sub-branches of depth >= 2), let the 2D radial Lewis engine handle it cleanly
     const bSet = new Set(bestPath);
     const bIndex = new Map(bestPath.map((id, i) => [id, i]));
+    const pos = new Map();
+    const step = 1.18;
+    bestPath.forEach((id, i) => { pos.set(id, { x: i * step, y: 0 }); });
+
+    const sideCountAt = new Map();
     for (const n of heavy) {
       if (pos.has(n.id)) continue;
       const anc = (hAdj.get(n.id) || []).find(id => bSet.has(id));
-      if (anc !== undefined) {
-        const pa = pos.get(anc), colIdx = bIndex.get(anc) ?? 0;
-        const dirY = colIdx % 2 === 0 ? -step : step;
-        pos.set(n.id, { x: pa.x, y: pa.y + dirY });
-        placedHeavy.add(n.id);
-      }
+      if (anc === undefined) return null; // deep nested branch -> use radial spring layout
+      const pa = pos.get(anc), colIdx = bIndex.get(anc) ?? 0;
+      const usedSides = sideCountAt.get(anc) || 0;
+      const dirY = usedSides === 0 ? (colIdx % 2 === 0 ? -step : step) : (colIdx % 2 === 0 ? step : -step);
+      sideCountAt.set(anc, usedSides + 1);
+      pos.set(n.id, { x: pa.x, y: pa.y + dirY });
     }
-    for (const n of heavy) if (!pos.has(n.id)) pos.set(n.id, { x: pos.size * step, y: 0 });
 
-    // Place attached H atoms orthogonally (top/bottom/left/right) without overlap
-    const hLen = 0.72;
+    // Place H atoms cleanly using global minimum clearance to ALL placed atoms
+    const hLen = 0.74;
+    const candDirs = [
+      [0, -1], [0, 1], [-1, 0], [1, 0],
+      [-0.707, -0.707], [0.707, -0.707], [-0.707, 0.707], [0.707, 0.707],
+      [-0.5, -0.866], [0.5, -0.866], [-0.5, 0.866], [0.5, 0.866]
+    ];
+
     for (const n of heavy) {
       const pu = pos.get(n.id);
-      const nbs = info.adj.get(n.id) || [];
-      const hNbs = nbs.filter(nb => getN(nb.to).el === 'H');
-      if (!hNbs.length) continue;
-
-      const occAngs = nbs
-        .filter(nb => getN(nb.to).el !== 'H' && pos.has(nb.to))
-        .map(nb => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x));
-
-      const candDirs = [
-        [0, -1], [0, 1], [-1, 0], [1, 0],
-        [-0.707, -0.707], [0.707, -0.707], [-0.707, 0.707], [0.707, 0.707]
-      ];
-      const ranked = candDirs.slice().sort((d1, d2) => {
-        const a1 = Math.atan2(d1[1], d1[0]), a2 = Math.atan2(d2[1], d2[0]);
-        const min1 = occAngs.length ? Math.min(...occAngs.map(oa => Math.abs(((a1 - oa + Math.PI * 3) % (Math.PI * 2)) - Math.PI))) : Math.PI;
-        const min2 = occAngs.length ? Math.min(...occAngs.map(oa => Math.abs(((a2 - oa + Math.PI * 3) % (Math.PI * 2)) - Math.PI))) : Math.PI;
-        return min2 - min1;
-      });
-
-      hNbs.forEach((nb, idx) => {
-        const [dx, dy] = ranked[idx % ranked.length];
-        pos.set(nb.to, { x: pu.x + dx * hLen, y: pu.y + dy * hLen });
-      });
+      const hNbs = (info.adj.get(n.id) || []).filter(nb => getN(nb.to).el === 'H');
+      for (const nb of hNbs) {
+        let bestPt = null, bestScore = -1e9;
+        for (const [dx, dy] of candDirs) {
+          const cx = pu.x + dx * hLen, cy = pu.y + dy * hLen;
+          let minD = Infinity;
+          for (const [oid, po] of pos.entries()) {
+            if (oid === n.id) continue;
+            const d = Math.hypot(cx - po.x, cy - po.y);
+            if (d < minD) minD = d;
+          }
+          const orthoBonus = (dx === 0 || dy === 0) ? 0.14 : 0;
+          const score = minD + orthoBonus;
+          if (score > bestScore) { bestScore = score; bestPt = { x: cx, y: cy }; }
+        }
+        pos.set(nb.to, bestPt || { x: pu.x, y: pu.y - hLen });
+      }
     }
     for (const n of info.nodes) if (!pos.has(n.id)) pos.set(n.id, { x: n.c, y: n.r });
     return pos;
@@ -157,13 +164,32 @@
       ? global.ChemBuilder.beautifySkeletalCoords(heavy, info)
       : new Map(heavy.map(n => [n.id, { x: n.c, y: n.r }]));
 
+    // Scale up heavy coordinates slightly so closed rings have generous room for outer H's
+    const ringBoost = info.rings > 0 ? 1.24 : 1.08;
     const pos = new Map();
     for (const n of heavy) {
       const p = heavyPos.get(n.id) || { x: n.c, y: n.r };
-      pos.set(n.id, { x: p.x, y: p.y });
+      pos.set(n.id, { x: p.x * ringBoost, y: p.y * ringBoost });
     }
 
-    const L_H = 0.72;
+    // Compute per-ring centroids (SSSR if available, else cycleNodes centroid)
+    const heavyIds = heavy.map(n => n.id), heavySet = new Set(heavyIds);
+    const hAdj = new Map(heavyIds.map(id => [id, (info.adj.get(id) || []).filter(nb => heavySet.has(nb.to))]));
+    let ringLists = [];
+    if (global.ChemBuilderLayout && global.ChemBuilderLayout.findSSSR && info.rings > 0) {
+      ringLists = global.ChemBuilderLayout.findSSSR(heavyIds, id => hAdj.get(id) || []);
+    } else if (info.cycleNodes && info.cycleNodes.size >= 3) {
+      ringLists = [[...info.cycleNodes].filter(id => heavySet.has(id))];
+    }
+    const ringInfo = ringLists.map(ids => {
+      let sx = 0, sy = 0;
+      ids.forEach(id => { const p = pos.get(id); if (p) { sx += p.x; sy += p.y; } });
+      const cx = sx / Math.max(1, ids.length), cy = sy / Math.max(1, ids.length);
+      const rad = ids.reduce((s, id) => { const p = pos.get(id); return s + (p ? Math.hypot(p.x - cx, p.y - cy) : 0); }, 0) / Math.max(1, ids.length);
+      return { ids: new Set(ids), cx, cy, rad };
+    });
+
+    const L_H = info.rings > 0 ? 0.80 : 0.75;
     const hMeta = [];
     for (const n of heavy) {
       const pu = pos.get(n.id);
@@ -176,10 +202,22 @@
         .map(nb => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x))
         .sort((a, b) => a - b);
 
-      let startA = -Math.PI, gap = Math.PI * 2;
-      if (heavyAngs.length === 1) {
-        startA = heavyAngs[0];
-        gap = Math.PI * 2;
+      // Check if this atom belongs to one or more rings -> prefer outward radial direction!
+      const myRings = ringInfo.filter(rg => rg.ids.has(n.id));
+      let mid = 0, usable = Math.PI * 2;
+
+      if (myRings.length) {
+        let ox = 0, oy = 0;
+        myRings.forEach(rg => {
+          const dx = pu.x - rg.cx, dy = pu.y - rg.cy, l = Math.hypot(dx, dy) || 1;
+          ox += dx / l; oy += dy / l;
+        });
+        mid = Math.hypot(ox, oy) > 1e-4 ? Math.atan2(oy, ox) : 0;
+        // For ring CH₂ (2 H's), fan symmetrically like crisp ±30° textbook horns
+        usable = hNbs.length === 2 ? Math.PI * 0.36 : Math.PI * 0.65;
+      } else if (heavyAngs.length === 1) {
+        mid = heavyAngs[0] + Math.PI;
+        usable = hNbs.length === 3 ? Math.PI * 1.25 : Math.PI * 0.72;
       } else if (heavyAngs.length >= 2) {
         let bestG = -1, bestS = 0;
         for (let k = 0; k < heavyAngs.length; k++) {
@@ -187,39 +225,65 @@
           const a2 = heavyAngs[(k + 1) % heavyAngs.length] + (k === heavyAngs.length - 1 ? Math.PI * 2 : 0);
           if (a2 - a1 > bestG) { bestG = a2 - a1; bestS = a1; }
         }
-        startA = bestS; gap = bestG;
+        mid = bestS + bestG / 2;
+        usable = Math.min(bestG * 0.72, Math.PI * 1.15);
       }
 
       const kh = hNbs.length;
-      const usable = heavyAngs.length ? Math.min(gap * 0.80, Math.PI * 1.40) : Math.PI * 2;
-      const mid = startA + gap / 2;
       hNbs.forEach((nb, idx) => {
         let ang;
         if (kh === 1) ang = mid;
         else if (!heavyAngs.length) ang = -Math.PI / 2 + idx * ((Math.PI * 2) / kh);
         else ang = mid - usable / 2 + idx * (usable / (kh - 1));
         pos.set(nb.to, { x: pu.x + L_H * Math.cos(ang), y: pu.y + L_H * Math.sin(ang) });
-        hMeta.push({ id: nb.to, par: n.id });
+        hMeta.push({ id: nb.to, par: n.id, inRing: myRings.length > 0 });
       });
     }
 
     for (const n of info.nodes) if (!pos.has(n.id)) pos.set(n.id, { x: n.c, y: n.r });
 
+    const heavyEdges = info.activeEdges.filter(e => heavySet.has(e.a) && heavySet.has(e.b));
     const allIds = [...pos.keys()];
-    for (let it = 0; it < 26; it++) {
+    for (let it = 0; it < 34; it++) {
       for (const hm of hMeta) {
         const ph = pos.get(hm.id), pp = pos.get(hm.par);
         let fx = 0, fy = 0;
+
+        // 1. Atom-to-atom repulsion
         for (const oid of allIds) {
           if (oid === hm.id || oid === hm.par) continue;
           const po = pos.get(oid);
           const dx = ph.x - po.x, dy = ph.y - po.y, d = Math.hypot(dx, dy) || 1e-4;
-          const minD = 0.68;
+          const minD = 0.76;
           if (d < minD) {
-            const push = ((minD - d) * 0.36) / d;
+            const push = ((minD - d) * 0.34) / d;
             fx += dx * push; fy += dy * push;
           }
         }
+
+        // 2. Heavy bond-segment repulsion (prevents H from sitting on top of any bond line)
+        for (const e of heavyEdges) {
+          if (e.a === hm.par || e.b === hm.par) continue;
+          const pa = pos.get(e.a), pb = pos.get(e.b);
+          if (!pa || !pb) continue;
+          const seg = ptSegDist2D(ph.x, ph.y, pa.x, pa.y, pb.x, pb.y);
+          if (seg.d < 0.62) {
+            const dx = ph.x - seg.cx, dy = ph.y - seg.cy, l = Math.hypot(dx, dy) || 1e-4;
+            const push = ((0.62 - seg.d) * 0.38) / l;
+            fx += dx * push; fy += dy * push;
+          }
+        }
+
+        // 3. Ring-interior exclusion (keeps H's strictly outside closed rings!)
+        for (const rg of ringInfo) {
+          const dx = ph.x - rg.cx, dy = ph.y - rg.cy, d = Math.hypot(dx, dy) || 1e-4;
+          const minRingR = rg.rad + 0.32;
+          if (d < minRingR) {
+            const push = ((minRingR - d) * 0.55) / d;
+            fx += dx * push; fy += dy * push;
+          }
+        }
+
         const nx = ph.x + fx - pp.x, ny = ph.y + fy - pp.y, nl = Math.hypot(nx, ny) || 1e-4;
         ph.x = pp.x + (nx / nl) * L_H;
         ph.y = pp.y + (ny / nl) * L_H;
@@ -275,9 +339,9 @@
       if (p.x < mnX) mnX = p.x; if (p.x > mxX) mxX = p.x;
       if (p.y < mnY) mnY = p.y; if (p.y > mxY) mxY = p.y;
     }
-    const padX = opts.padX ?? (showAll ? 36 : 52);
+    const padX = opts.padX ?? (showAll ? 34 : 52);
     const padY = opts.padY ?? (showAll ? 24 : 34);
-    const maxScale = opts.maxScale || (W >= 300 ? (showAll ? 36 : 46) : (showAll ? 28 : 30));
+    const maxScale = opts.maxScale || (W >= 300 ? (showAll ? 34 : 46) : (showAll ? 26 : 30));
     const sc = Math.min((W - padX) / Math.max(1, mxX - mnX), (H - padY) / Math.max(1, mxY - mnY), maxScale);
     const ox = (W - (mxX - mnX) * sc) / 2, oy = (H - (mxY - mnY) * sc) / 2;
     const toP = (n) => { const p = rawM.get(n.id) || { x: n.c, y: n.r }; return { x: ox + (p.x - mnX) * sc, y: oy + (p.y - mnY) * sc }; };
@@ -322,8 +386,8 @@
         }
       }
       const fs = (showAll && n.el === 'H') ? Math.max(8, baseFS * 0.88) : baseFS;
-      const pw = Math.max(11, t.length * (fs * 0.68) + 4);
-      const ph = fs + 4;
+      const pw = Math.max(10.5, t.length * (fs * 0.66) + 3.5);
+      const ph = fs + 3.5;
       out.push(`<rect x="${(p.x - pw / 2).toFixed(1)}" y="${(p.y - ph / 2).toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="3.5" fill="${bgPill}"/><text x="${p.x.toFixed(1)}" y="${(p.y + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="${getAtomColor(n.el, isPaper)}">${t}</text>`);
     }
 
@@ -354,6 +418,6 @@
     toSubscript,
     toSupCharge,
     getAtomColor,
-    version: '1.2.0'
+    version: '1.3.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
