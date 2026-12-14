@@ -1,0 +1,92 @@
+/* styles_mobile.css v1.0 — Dedicated Mobile Declutter, Bottom Nav & Docked Quiz Pads */
+
+/* Dismissible In-App Browser Banner (Messenger / LINE / IG) */
+.inapp-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 11px; border-radius: 10px; font-size: 11.5px; font-weight: 700;
+  background: rgba(245, 158, 11, 0.16); border: 1.5px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+body.paper-theme .inapp-banner { background: #fef3c7; color: #92400e; border-color: #d97706; }
+
+@media (max-width: 720px) {
+  /* Leave breathing room for the fixed bottom mode bar */
+  .app-shell {
+    padding-bottom: calc(74px + env(safe-area-inset-bottom)) !important;
+    gap: 6px;
+  }
+
+  /* Slim Topbar: Hide the 4 developer pills on phones to reclaim vertical space */
+  .brand-sub { display: none !important; }
+  .topbar { padding: 7px 9px; gap: 6px; }
+  .brand-icon { width: 30px; height: 30px; font-size: 11.5px; }
+  .brand h1 { font-size: 13.5px; }
+
+  /* Fixed Bottom Navigation Bar for the 6 Modes (Always Thumb-Reachable!) */
+  .mode-tabs {
+    position: fixed !important;
+    left: 0; right: 0; bottom: 0; z-index: 55;
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    border-radius: 14px 14px 0 0 !important;
+    padding: 5px 5px calc(6px + env(safe-area-inset-bottom)) !important;
+    gap: 4px !important;
+    border-left: none !important; border-right: none !important; border-bottom: none !important;
+    box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.45) !important;
+    backdrop-filter: blur(10px);
+  }
+  .mode-tray-label { display: none !important; }
+  .mode-tabs [data-mode] {
+    flex-direction: column; gap: 1px;
+    min-height: 46px !important; padding: 4px 2px !important;
+    font-size: 10px !important; line-height: 1.15;
+    border-radius: 9px;
+  }
+  .mode-tabs [data-mode] .th-lbl { display: none !important; }
+
+  /* Single-row horizontally scrollable utility strip (no 2-row wrapping!) */
+  .top-actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; gap: 5px; padding-bottom: 1px;
+  }
+  .top-actions::-webkit-scrollbar { display: none; }
+  .top-actions .btn { flex: 0 0 auto; width: auto !important; min-height: 32px; padding: 4px 9px; font-size: 11px; white-space: nowrap; }
+
+  /* Compact Subbar & Quiz Header so the Question + Drawing Pad stay in view */
+  .subbar { padding: 6px 8px; gap: 5px; }
+  .qs-action-bar { display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: 5px; padding: 6px 8px; }
+  .qs-action-bar > .btn { width: auto !important; flex: 0 0 auto; padding: 5px 8px; font-size: 11px; min-height: 32px; }
+  .qs-center-meta { flex: 1; order: 0 !important; gap: 4px; }
+  .qs-center-meta .btn { padding: 4px 7px; font-size: 10.5px; }
+
+  .qs-top { padding: 8px 10px; gap: 6px; }
+  .qs-bottom { padding: 8px 10px; gap: 7px; }
+  .qs-type-bar {
+    display: flex !important; flex-wrap: nowrap !important;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 4px;
+  }
+  .qs-type-bar::-webkit-scrollbar { display: none; }
+  .qs-type-bar .btn { flex: 0 0 auto; width: auto !important; min-height: 30px; padding: 4px 8px; font-size: 11px; white-space: nowrap; }
+
+  /* Hide mastery pills on tiny screens so the question visual fits above the fold */
+  .mastery-row { display: none !important; }
+  .qs-q-text { font-size: 13.5px; }
+  .qs-q-visual { min-height: 92px; padding: 4px; }
+  .qs-q-visual svg { height: 102px; }
+
+  /* Enlarged Hex & Lewis Pads */
+  .hex-pad-wrap { height: clamp(290px, 46dvh, 390px) !important; }
+  .lew-pad-wrap { height: auto !important; min-height: 250px; display: flex; flex-direction: column; }
+  #qLewSvg { height: clamp(245px, 38dvh, 330px); }
+
+  /* Dock Lewis Quick-Pick Chips BELOW the SVG grid on phones so they never block the drawing! */
+  .lew-inline.show {
+    position: static !important;
+    transform: none !important;
+    width: 100% !important; max-width: none !important;
+    border-radius: 0 0 9px 9px; border-left: none; border-right: none; border-bottom: none;
+    box-shadow: none; padding: 7px 6px;
+  }
+}

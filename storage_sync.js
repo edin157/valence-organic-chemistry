@@ -1,29 +1,28 @@
 /**
- * storage_sync.js v1.2 — Unified Guest Mode, Multi-Account Manager, XP Progress & Sync
- * Upgraded in v1.2:
- *  - Safari Private Mode & restricted WebView safe storage fallback (in-memory fallback)
- *  - Per-mode progress tracking (Demos, Unlimited, Manual H, Quiz, React) + XP & Chemist Rank
- *  - Local account switcher (listLocalAccounts), Sign Out & 1-tap JSON backup export/import
+ * storage_sync.js v1.3.1 — Local-First Storage, Multi-Account Manager, XP & Maintenance-Safe Cloud Sync
+ * Resilient to Offline Mode & Supabase Maintenance:
+ *  - Supports Supabase sb_publishable_... keys (sends apikey without invalid Bearer JWT header)
+ *  - 4.5s AbortController timeout so maintenance/outages never freeze sign-in or gameplay
+ *  - Automatic 2-minute circuit breaker on HTTP 5xx / network errors
+ *  - Pending-sync queue retries automatically when connection or Supabase recovers
  */
 (function (global) {
   'use strict';
 
   const CLOUD_CONFIG = {
-    supabaseUrl: '',     // Optional Supabase URL
-    supabaseAnonKey: ''  // Optional Supabase Anon Key
+    supabaseUrl: 'https://lkpjrpidglfnrfytdczq.supabase.co',
+    supabaseAnonKey: 'sb_publishable_bH5Uf5XR5kulCfkvhmtzBA_mYRBg-9h'
   };
 
   const SESSION_KEY = 'vh_session_v4';
   const ACCOUNTS_KEY = 'vh_local_accounts_v4';
   const GUEST_DATA_KEY = 'vh_guest_data_v4';
+  const PENDING_KEY = 'vh_pending_cloud_sync_v1';
   const memStore = new Map();
 
-  function safeGet(key) {
-    try { return localStorage.getItem(key); } catch (_) { return memStore.get(key) || null; }
-  }
-  function safeSet(key, val) {
-    try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); }
-  }
+  function safeGet(key) { try { return localStorage.getItem(key); } catch (_) { return memStore.get(key) || null; } }
+  function safeSet(key, val) { try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); } }
+  function safeDel(key) { try { localStorage.removeItem(key); } catch (_) { memStore.delete(key); } }
 
   const DEFAULT_DATA = () => ({
     savedMolecules: [],
@@ -51,6 +50,7 @@
   let data = DEFAULT_DATA();
   let cloudStatus = 'Local Device';
   let cloudPushTimer = null;
+  let cloudCooldownUntil = 0;
 
   function simpleHash(str) {
     let h = 2166136261;
@@ -59,8 +59,28 @@
   }
 
   function hasCloud() { return !!(CLOUD_CONFIG.supabaseUrl && CLOUD_CONFIG.supabaseAnonKey); }
+  function isOnline() { return typeof navigator === 'undefined' ? true : navigator.onLine !== false; }
   function readJSON(key, fb) { try { return JSON.parse(safeGet(key) || 'null') || fb; } catch (_) { return fb; } }
   function writeJSON(key, val) { try { safeSet(key, JSON.stringify(val)); } catch (_) {} }
+
+  // Works with both new sb_publishable_... keys and legacy eyJ... JWT anon keys
+  function buildApiHeaders(extra = {}) {
+    const h = { apikey: CLOUD_CONFIG.supabaseAnonKey, ...extra };
+    if (CLOUD_CONFIG.supabaseAnonKey.startsWith('eyJ')) {
+      h.Authorization = `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`;
+    }
+    return h;
+  }
+
+  async function fetchWithTimeout(url, opts = {}, ms = 4500) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    try {
+      return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
 
   function normalizeData(raw) {
     const base = DEFAULT_DATA();
@@ -110,49 +130,85 @@
     }
   }
 
-  async function pushToCloud() {
+  async function pushToCloud(force = false) {
     if (!hasCloud() || session.mode !== 'account') return false;
+    if (!isOnline()) {
+      safeSet(PENDING_KEY, '1');
+      cloudStatus = 'Offline (Saved Locally)';
+      emit();
+      return false;
+    }
+    if (!force && Date.now() < cloudCooldownUntil) {
+      safeSet(PENDING_KEY, '1');
+      cloudStatus = 'Saved Locally (Cloud Maintenance)';
+      emit();
+      return false;
+    }
+
     cloudStatus = 'Syncing…'; emit();
     try {
-      const res = await fetch(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_profiles`, {
+      const res = await fetchWithTimeout(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_profiles`, {
         method: 'POST',
-        headers: {
+        headers: buildApiHeaders({
           'Content-Type': 'application/json',
-          'apikey': CLOUD_CONFIG.supabaseAnonKey,
-          'Authorization': `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`,
-          'Prefer': 'resolution=merge-duplicates'
-        },
+          Prefer: 'resolution=merge-duplicates'
+        }),
         body: JSON.stringify({
           username: session.username.toLowerCase(),
           pin_hash: session.pinHash,
           payload: data,
           updated_at: new Date().toISOString()
         })
-      });
-      cloudStatus = res.ok ? 'Cloud Synced ✓' : 'Local Saved (Offline)';
-      emit(); return res.ok;
+      }, 4500);
+
+      if (res.ok) {
+        safeDel(PENDING_KEY);
+        cloudCooldownUntil = 0;
+        cloudStatus = 'Cloud Synced ✓';
+        emit();
+        return true;
+      }
+
+      safeSet(PENDING_KEY, '1');
+      if (res.status >= 500) {
+        cloudCooldownUntil = Date.now() + 120000;
+        cloudStatus = 'Saved Locally (Cloud Maintenance)';
+      } else {
+        cloudStatus = 'Saved Locally (Sync Pending)';
+      }
+      emit();
+      return false;
     } catch (_) {
-      cloudStatus = 'Offline (Will Sync)'; emit(); return false;
+      safeSet(PENDING_KEY, '1');
+      cloudCooldownUntil = Date.now() + 120000;
+      cloudStatus = isOnline() ? 'Saved Locally (Cloud Busy)' : 'Offline (Saved Locally)';
+      emit();
+      return false;
     }
   }
 
   function scheduleCloudPush() {
     if (!hasCloud() || session.mode !== 'account') return;
+    safeSet(PENDING_KEY, '1');
     clearTimeout(cloudPushTimer);
-    cloudPushTimer = setTimeout(() => { pushToCloud(); }, 1200);
+    cloudPushTimer = setTimeout(() => { pushToCloud(false); }, 1400);
   }
 
   async function pullFromCloud(username, pinHash) {
-    if (!hasCloud()) return null;
+    if (!hasCloud() || !isOnline() || Date.now() < cloudCooldownUntil) return { unavailable: true };
     try {
       const url = `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_profiles?username=eq.${encodeURIComponent(username.toLowerCase())}&select=*`;
-      const res = await fetch(url, { headers: { 'apikey': CLOUD_CONFIG.supabaseAnonKey, 'Authorization': `Bearer ${CLOUD_CONFIG.supabaseAnonKey}` } });
+      const res = await fetchWithTimeout(url, { headers: buildApiHeaders() }, 4500);
+      if (res.status >= 500) { cloudCooldownUntil = Date.now() + 120000; return { unavailable: true }; }
       if (!res.ok) return null;
       const rows = await res.json();
       if (!rows || !rows.length) return null;
       if (rows[0].pin_hash !== pinHash) return { authError: true };
       return { payload: normalizeData(rows[0].payload) };
-    } catch (_) { return null; }
+    } catch (_) {
+      cloudCooldownUntil = Date.now() + 120000;
+      return { unavailable: true };
+    }
   }
 
   async function registerAccount(usernameRaw, pinRaw, emailRaw = '') {
@@ -170,8 +226,18 @@
     session = { mode: 'account', username, email, pinHash };
     data = currentSnapshot;
     persistLocal();
-    if (hasCloud()) await pushToCloud();
-    else cloudStatus = 'Account Active (Device + Sync Code)';
+
+    if (hasCloud()) {
+      const synced = await pushToCloud(true);
+      emit();
+      return {
+        ok: true,
+        msg: synced
+          ? `Welcome, ${username}! Account saved & cloud synced.`
+          : `Welcome, ${username}! Saved locally — will sync automatically when cloud is ready.`
+      };
+    }
+    cloudStatus = 'Account Active (Device + Sync Code)';
     emit();
     return { ok: true, msg: `Welcome, ${username}! Progress saved to your new account.` };
   }
@@ -182,10 +248,12 @@
 
     const key = username.toLowerCase(), pinHash = simpleHash(`${key}:${pin}`);
     const accs = readJSON(ACCOUNTS_KEY, {});
+    let cloudDown = false;
 
     if (hasCloud()) {
       const cloudRes = await pullFromCloud(username, pinHash);
       if (cloudRes && cloudRes.authError) return { ok: false, msg: 'Incorrect password / PIN.' };
+      if (cloudRes && cloudRes.unavailable) cloudDown = true;
       if (cloudRes && cloudRes.payload) {
         session = { mode: 'account', username, email: accs[key]?.email || '', pinHash };
         data = mergeProgress(cloudRes.payload, accs[key] ? accs[key].data : {});
@@ -195,14 +263,26 @@
       }
     }
 
-    if (!accs[key]) return { ok: false, msg: 'Account not found on this device. Create Account or paste a Sync Code!' };
+    if (!accs[key]) {
+      return {
+        ok: false,
+        msg: cloudDown
+          ? 'Cloud is currently offline/in maintenance and this account is not cached on this device yet.'
+          : 'Account not found on this device. Create Account or paste a Sync Code!'
+      };
+    }
     if (accs[key].pinHash !== pinHash) return { ok: false, msg: 'Incorrect password / PIN.' };
 
     session = { mode: 'account', username: accs[key].username, email: accs[key].email || '', pinHash };
     data = normalizeData(accs[key].data);
-    cloudStatus = hasCloud() ? 'Cloud Ready' : 'Device Account (Sync Code Ready)';
+    cloudStatus = cloudDown ? 'Saved Locally (Cloud Maintenance)' : (hasCloud() ? 'Cloud Ready' : 'Device Account (Sync Code Ready)');
     persistLocal(); emit();
-    return { ok: true, msg: `Welcome back, ${session.username}!` };
+    return {
+      ok: true,
+      msg: cloudDown
+        ? `Welcome back, ${session.username}! (Loaded locally while cloud is offline/maintenance)`
+        : `Welcome back, ${session.username}!`
+    };
   }
 
   function listLocalAccounts() {
@@ -250,7 +330,7 @@
       }
       data = mergeProgress(data, parsed.data);
       cloudStatus = 'Synced via Code ✓';
-      persistLocal(); emit();
+      persistLocal(); scheduleCloudPush(); emit();
       return { ok: true, msg: `Imported & merged progress for ${session.username}!` };
     } catch (_) { return { ok: false, msg: 'Could not decode Sync Code — check that you copied the full code.' }; }
   }
@@ -302,6 +382,12 @@
     };
   }
 
+  function retryPendingSyncIfNeeded() {
+    if (hasCloud() && session.mode === 'account' && isOnline() && safeGet(PENDING_KEY) === '1') {
+      pushToCloud(true);
+    }
+  }
+
   function boot() {
     const savedSess = readJSON(SESSION_KEY, null);
     if (savedSess && savedSess.mode === 'account' && savedSess.username) {
@@ -310,7 +396,7 @@
       if (rec) {
         session = { mode: 'account', username: rec.username, email: rec.email || '', pinHash: rec.pinHash };
         data = normalizeData(rec.data);
-        cloudStatus = hasCloud() ? 'Cloud Sync Ready' : 'Account (Device + Sync Code)';
+        cloudStatus = hasCloud() ? (isOnline() ? 'Cloud Sync Ready' : 'Offline (Saved Locally)') : 'Account (Device + Sync Code)';
         return;
       }
     }
@@ -327,9 +413,16 @@
   }
   boot();
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => { cloudCooldownUntil = 0; retryPendingSyncIfNeeded(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) retryPendingSyncIfNeeded(); });
+  }
+
   global.ChemStorage = {
     getData: () => data,
     getStatus,
+    getCloudConfig: () => ({ ...CLOUD_CONFIG }),
+    buildApiHeaders,
     getProgressSummary,
     listLocalAccounts,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -354,6 +447,6 @@
     }),
     getPrefs: () => data.prefs,
     setPref: (k, v) => savePatch(d => { d.prefs[k] = v; }),
-    version: '1.2.0'
+    version: '1.3.1'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

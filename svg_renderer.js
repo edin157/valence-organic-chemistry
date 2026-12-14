@@ -1,10 +1,10 @@
 /**
- * svg_renderer.js v1.3 — Shared Skeletal, Condensed & Overlap-Free Full C&H / Lewis SVG Renderer
- * New in v1.3:
- *  - Ring-Outward Hydrogen Fanning: detects ring centroids (via SSSR or cycleNodes) so H atoms
- *    on closed rings (Cyclobutane, Cyclohexane, Benzene, Pyridine, Oxirane, Tetralin…) always
- *    point cleanly OUTWARD (with symmetric V-horns for ring CH₂) and never tuck into ring crevices!
- *  - Global collision checks on branched straight chains + bond-segment repulsion in spring pass
+ * svg_renderer.js v1.4 — Shared Skeletal, Condensed & Overlap-Free Full C&H / Lewis SVG Renderer
+ * New in v1.4:
+ *  - Acyclic branched molecules in 'lewis' mode now use the clean orthogonal straight-chain
+ *    layout first (fixes clustered H's on 2-Methylpropane, 4-Methylpent-1-ene in Quiz Mode)
+ *  - 'condensed' (CH₃–CH₂) mode now draws explicit CH / C vertices & alternating bonds on rings
+ *  - Compact pill padding & corner superscript charges (+ / −) so ion/nitro bonds stay visible
  */
 (function (global) {
   'use strict';
@@ -104,11 +104,10 @@
     }
     for (const s of hIds) dfs(s, [s], new Set([s]));
 
-    // If heavily branched (sub-branches of depth >= 2), let the 2D radial Lewis engine handle it cleanly
     const bSet = new Set(bestPath);
     const bIndex = new Map(bestPath.map((id, i) => [id, i]));
     const pos = new Map();
-    const step = 1.18;
+    const step = 1.24;
     bestPath.forEach((id, i) => { pos.set(id, { x: i * step, y: 0 }); });
 
     const sideCountAt = new Map();
@@ -123,8 +122,7 @@
       pos.set(n.id, { x: pa.x, y: pa.y + dirY });
     }
 
-    // Place H atoms cleanly using global minimum clearance to ALL placed atoms
-    const hLen = 0.74;
+    const hLen = 0.72;
     const candDirs = [
       [0, -1], [0, 1], [-1, 0], [1, 0],
       [-0.707, -0.707], [0.707, -0.707], [-0.707, 0.707], [0.707, 0.707],
@@ -144,7 +142,7 @@
             const d = Math.hypot(cx - po.x, cy - po.y);
             if (d < minD) minD = d;
           }
-          const orthoBonus = (dx === 0 || dy === 0) ? 0.14 : 0;
+          const orthoBonus = (dx === 0 || dy === 0) ? 0.16 : 0;
           const score = minD + orthoBonus;
           if (score > bestScore) { bestScore = score; bestPt = { x: cx, y: cy }; }
         }
@@ -164,15 +162,13 @@
       ? global.ChemBuilder.beautifySkeletalCoords(heavy, info)
       : new Map(heavy.map(n => [n.id, { x: n.c, y: n.r }]));
 
-    // Scale up heavy coordinates slightly so closed rings have generous room for outer H's
-    const ringBoost = info.rings > 0 ? 1.24 : 1.08;
+    const ringBoost = info.rings > 0 ? 1.28 : 1.18;
     const pos = new Map();
     for (const n of heavy) {
       const p = heavyPos.get(n.id) || { x: n.c, y: n.r };
       pos.set(n.id, { x: p.x * ringBoost, y: p.y * ringBoost });
     }
 
-    // Compute per-ring centroids (SSSR if available, else cycleNodes centroid)
     const heavyIds = heavy.map(n => n.id), heavySet = new Set(heavyIds);
     const hAdj = new Map(heavyIds.map(id => [id, (info.adj.get(id) || []).filter(nb => heavySet.has(nb.to))]));
     let ringLists = [];
@@ -189,7 +185,7 @@
       return { ids: new Set(ids), cx, cy, rad };
     });
 
-    const L_H = info.rings > 0 ? 0.80 : 0.75;
+    const L_H = info.rings > 0 ? 0.80 : 0.74;
     const hMeta = [];
     for (const n of heavy) {
       const pu = pos.get(n.id);
@@ -202,7 +198,6 @@
         .map(nb => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x))
         .sort((a, b) => a - b);
 
-      // Check if this atom belongs to one or more rings -> prefer outward radial direction!
       const myRings = ringInfo.filter(rg => rg.ids.has(n.id));
       let mid = 0, usable = Math.PI * 2;
 
@@ -213,7 +208,6 @@
           ox += dx / l; oy += dy / l;
         });
         mid = Math.hypot(ox, oy) > 1e-4 ? Math.atan2(oy, ox) : 0;
-        // For ring CH₂ (2 H's), fan symmetrically like crisp ±30° textbook horns
         usable = hNbs.length === 2 ? Math.PI * 0.36 : Math.PI * 0.65;
       } else if (heavyAngs.length === 1) {
         mid = heavyAngs[0] + Math.PI;
@@ -248,42 +242,28 @@
       for (const hm of hMeta) {
         const ph = pos.get(hm.id), pp = pos.get(hm.par);
         let fx = 0, fy = 0;
-
-        // 1. Atom-to-atom repulsion
         for (const oid of allIds) {
           if (oid === hm.id || oid === hm.par) continue;
           const po = pos.get(oid);
           const dx = ph.x - po.x, dy = ph.y - po.y, d = Math.hypot(dx, dy) || 1e-4;
-          const minD = 0.76;
-          if (d < minD) {
-            const push = ((minD - d) * 0.34) / d;
-            fx += dx * push; fy += dy * push;
-          }
+          const minD = 0.78;
+          if (d < minD) { const push = ((minD - d) * 0.36) / d; fx += dx * push; fy += dy * push; }
         }
-
-        // 2. Heavy bond-segment repulsion (prevents H from sitting on top of any bond line)
         for (const e of heavyEdges) {
           if (e.a === hm.par || e.b === hm.par) continue;
           const pa = pos.get(e.a), pb = pos.get(e.b);
           if (!pa || !pb) continue;
           const seg = ptSegDist2D(ph.x, ph.y, pa.x, pa.y, pb.x, pb.y);
-          if (seg.d < 0.62) {
+          if (seg.d < 0.64) {
             const dx = ph.x - seg.cx, dy = ph.y - seg.cy, l = Math.hypot(dx, dy) || 1e-4;
-            const push = ((0.62 - seg.d) * 0.38) / l;
-            fx += dx * push; fy += dy * push;
+            const push = ((0.64 - seg.d) * 0.38) / l; fx += dx * push; fy += dy * push;
           }
         }
-
-        // 3. Ring-interior exclusion (keeps H's strictly outside closed rings!)
         for (const rg of ringInfo) {
           const dx = ph.x - rg.cx, dy = ph.y - rg.cy, d = Math.hypot(dx, dy) || 1e-4;
-          const minRingR = rg.rad + 0.32;
-          if (d < minRingR) {
-            const push = ((minRingR - d) * 0.55) / d;
-            fx += dx * push; fy += dy * push;
-          }
+          const minRingR = rg.rad + 0.34;
+          if (d < minRingR) { const push = ((minRingR - d) * 0.55) / d; fx += dx * push; fy += dy * push; }
         }
-
         const nx = ph.x + fx - pp.x, ny = ph.y + fy - pp.y, nl = Math.hypot(nx, ny) || 1e-4;
         ph.x = pp.x + (nx / nl) * L_H;
         ph.y = pp.y + (ny / nl) * L_H;
@@ -305,7 +285,8 @@
     const style = opts.style || 'ring';
     const showAll = style === 'full' || style === 'lewis';
     const isCond = style === 'condensed';
-    const useCircle = style === 'ring' || style === 'condensed';
+    // Only draw the bare inner aromatic circle in 'ring' mode — in 'condensed' (CH₃–CH₂) mode show explicit CH/C & alternating bonds!
+    const useCircle = style === 'ring';
     const hasC = info.nodes.some(n => n.el === 'C');
     const getN = (id) => info.nodes.find(n => n.id === id);
 
@@ -323,10 +304,9 @@
     let rawM;
     if (opts.preserveCoords || opts.textbook === false) {
       rawM = new Map(vis.map(n => [n.id, { x: n.c, y: n.r }]));
-    } else if (style === 'full') {
+    } else if (showAll) {
+      // Use clean orthogonal straight-chain layout for acyclic molecules in BOTH 'full' & 'lewis' modes!
       rawM = layoutStraightFullCoords(info) || layoutLewisCoords(info);
-    } else if (style === 'lewis') {
-      rawM = layoutLewisCoords(info);
     } else if (global.ChemBuilder && global.ChemBuilder.beautifySkeletalCoords) {
       rawM = global.ChemBuilder.beautifySkeletalCoords(vis, info);
     } else {
@@ -339,9 +319,9 @@
       if (p.x < mnX) mnX = p.x; if (p.x > mxX) mxX = p.x;
       if (p.y < mnY) mnY = p.y; if (p.y > mxY) mxY = p.y;
     }
-    const padX = opts.padX ?? (showAll ? 34 : 52);
-    const padY = opts.padY ?? (showAll ? 24 : 34);
-    const maxScale = opts.maxScale || (W >= 300 ? (showAll ? 34 : 46) : (showAll ? 26 : 30));
+    const padX = opts.padX ?? (showAll ? 34 : 50);
+    const padY = opts.padY ?? (showAll ? 24 : 32);
+    const maxScale = opts.maxScale || (W >= 300 ? (showAll ? 34 : 46) : (showAll ? 26 : 32));
     const sc = Math.min((W - padX) / Math.max(1, mxX - mnX), (H - padY) / Math.max(1, mxY - mnY), maxScale);
     const ox = (W - (mxX - mnX) * sc) / 2, oy = (H - (mxY - mnY) * sc) / 2;
     const toP = (n) => { const p = rawM.get(n.id) || { x: n.c, y: n.r }; return { x: ox + (p.x - mnX) * sc, y: oy + (p.y - mnY) * sc }; };
@@ -371,24 +351,31 @@
     }
 
     const selId = opts.selectedAtomId;
-    const baseFS = opts.fontSize || (showAll ? Math.max(8.5, Math.min(11, sc * 0.36)) : (W >= 300 ? (isCond ? 11.2 : 12.2) : 10.5));
+    const baseFS = opts.fontSize || (showAll ? Math.max(8.5, Math.min(11, sc * 0.36)) : (W >= 300 ? (isCond ? 10.6 : 12.0) : 10.2));
     for (const n of vis) {
       const p = toP(n), vd = (info.adj.get(n.id) || []).filter(nb => vSet.has(nb.to)).length;
       if (selId !== null && selId !== undefined && selId === n.id) {
         out.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="12" fill="rgba(245,158,11,0.28)" stroke="#f59e0b" stroke-width="2.2"/>`);
       }
-      if ((!showAll && !isCond && hasC && n.el === 'C' && vd >= 1 && !n.charge) || (isCond && aroSet && aroSet.has(n.id))) continue;
+      if (!showAll && !isCond && hasC && n.el === 'C' && vd >= 1 && !n.charge) continue;
       const hs = (info.adj.get(n.id) || []).filter(nb => getN(nb.to).el === 'H').length;
-      let t = n.el + toSupCharge(Number(n.charge || 0));
+      const q = Number(n.charge || 0);
+      let baseTxt = n.el;
       if (!showAll && hasC && n.el !== 'H') {
         if (isCond || (n.el === 'C' && vd === 0) || n.el !== 'C') {
-          t = (hs > 0 ? n.el + 'H' + (hs > 1 ? toSubscript(hs) : '') : n.el) + toSupCharge(Number(n.charge || 0));
+          baseTxt = hs > 0 ? n.el + 'H' + (hs > 1 ? toSubscript(hs) : '') : n.el;
         }
       }
       const fs = (showAll && n.el === 'H') ? Math.max(8, baseFS * 0.88) : baseFS;
-      const pw = Math.max(10.5, t.length * (fs * 0.66) + 3.5);
-      const ph = fs + 3.5;
-      out.push(`<rect x="${(p.x - pw / 2).toFixed(1)}" y="${(p.y - ph / 2).toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="3.5" fill="${bgPill}"/><text x="${p.x.toFixed(1)}" y="${(p.y + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="${getAtomColor(n.el, isPaper)}">${t}</text>`);
+      // Tight pill sized only to baseTxt (not the charge) so adjacent N-O / ion bonds remain clearly visible!
+      const pw = Math.max(9.5, baseTxt.length * (fs * 0.62) + 2.5);
+      const ph = fs + 2.5;
+      out.push(`<rect x="${(p.x - pw / 2).toFixed(1)}" y="${(p.y - ph / 2).toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="3" fill="${bgPill}"/><text x="${p.x.toFixed(1)}" y="${(p.y + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="${getAtomColor(n.el, isPaper)}">${baseTxt}</text>`);
+      if (q !== 0) {
+        const qTxt = (Math.abs(q) > 1 ? Math.abs(q) : '') + (q > 0 ? '+' : '−');
+        const qCol = q > 0 ? '#f87171' : '#60a5fa';
+        out.push(`<text x="${(p.x + pw / 2 + 1.5).toFixed(1)}" y="${(p.y - fs * 0.25).toFixed(1)}" text-anchor="start" font-size="${Math.max(7.5, fs * 0.72).toFixed(1)}" font-weight="900" fill="${qCol}">${qTxt}</text>`);
+      }
     }
 
     const inner = out.join('');
@@ -418,6 +405,6 @@
     toSubscript,
     toSupCharge,
     getAtomColor,
-    version: '1.3.0'
+    version: '1.4.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

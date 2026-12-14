@@ -1,0 +1,101 @@
+/* styles_subjects.css v1.0 — Subject Switcher & General Chemistry Modules (Dark + Paper Theme) */
+
+.subject-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius);
+  padding: 6px 10px;
+}
+.subject-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.subj-btn {
+  background: var(--panel-deep); border: 1.5px solid var(--ui-border); color: var(--text);
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; transition: all 0.16s ease;
+}
+.subj-btn:hover { border-color: var(--ui-border-strong); }
+.subj-btn.active {
+  background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; color: #ffffff !important;
+  box-shadow: 0 2px 10px rgba(2, 132, 199, 0.4);
+}
+.subj-btn.active .th-lbl { color: #fef08a !important; }
+body.paper-theme .subj-btn { background: #f8fafc; color: #0f172a; }
+body.paper-theme .subj-btn.active { background: linear-gradient(135deg, #0284c7, #0369a1); color: #ffffff !important; border-color: #0c4a6e; }
+
+/* General Chemistry Screen Container */
+.genchem-screen { display: none; flex-direction: column; gap: 10px; }
+.genchem-screen.show { display: flex; }
+
+.pt-subtabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius); padding: 8px 10px; }
+.pt-tab-group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+
+/* Periodic Table Grid (Horizontal scroll on phones so cells stay tappable) */
+.pt-scroll {
+  overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px;
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius); padding: 10px;
+}
+.pt-grid {
+  display: grid; grid-template-columns: repeat(18, minmax(40px, 1fr));
+  gap: 4px; min-width: 760px;
+}
+.pt-cell {
+  aspect-ratio: 1 / 1.08; border-radius: 7px; padding: 3px 2px; cursor: pointer;
+  border: 1.5px solid rgba(148, 163, 184, 0.35); background: var(--panel-deep);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  user-select: none; position: relative;
+}
+.pt-cell:hover { transform: translateY(-2px); z-index: 2; border-color: #ffffff; }
+.pt-cell.selected { border: 2px solid #fbbf24 !important; box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.38); transform: scale(1.06); z-index: 3; }
+.pt-num { font-size: 8.5px; font-weight: 700; opacity: 0.8; align-self: flex-start; padding-left: 2px; line-height: 1; }
+.pt-sym { font-size: 14px; font-weight: 900; line-height: 1; }
+.pt-sub { font-size: 8px; opacity: 0.82; line-height: 1; font-family: var(--font-mono); }
+
+/* Element Family Colors */
+.fam-alkali    { background: rgba(239, 68, 68, 0.22);  border-color: rgba(248, 113, 113, 0.65); }
+.fam-alkaline  { background: rgba(249, 115, 22, 0.22); border-color: rgba(251, 146, 60, 0.65); }
+.fam-trans     { background: rgba(234, 179, 8, 0.18);  border-color: rgba(250, 204, 21, 0.55); }
+.fam-post      { background: rgba(168, 85, 247, 0.20); border-color: rgba(192, 132, 252, 0.6); }
+.fam-metalloid { background: rgba(20, 184, 166, 0.22); border-color: rgba(45, 212, 191, 0.65); }
+.fam-nonmetal  { background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.65); }
+.fam-halogen   { background: rgba(6, 182, 212, 0.22);  border-color: rgba(34, 211, 238, 0.65); }
+.fam-noble     { background: rgba(99, 102, 241, 0.24); border-color: rgba(129, 140, 248, 0.68); }
+
+body.paper-theme .pt-cell { color: #0f172a; }
+body.paper-theme .fam-alkali    { background: #fee2e2; border-color: #ef4444; }
+body.paper-theme .fam-alkaline  { background: #ffedd5; border-color: #f97316; }
+body.paper-theme .fam-trans     { background: #fef9c3; border-color: #ca8a04; }
+body.paper-theme .fam-post      { background: #f3e8ff; border-color: #9333ea; }
+body.paper-theme .fam-metalloid { background: #ccfbf1; border-color: #0d9488; }
+body.paper-theme .fam-nonmetal  { background: #d1fae5; border-color: #059669; }
+body.paper-theme .fam-halogen   { background: #cffafe; border-color: #0891b2; }
+body.paper-theme .fam-noble     { background: #e0e7ff; border-color: #4f46e5; }
+
+/* Element Inspector + Bohr Atom Card */
+.pt-detail-grid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+@media (max-width: 780px) { .pt-detail-grid { grid-template-columns: 1fr; } }
+.bohr-card {
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius);
+  padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+}
+.bohr-svg { width: 210px; height: 210px; display: block; }
+@keyframes bohrSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.bohr-orbit-grp { transform-origin: 110px 110px; animation: bohrSpin 22s linear infinite; }
+.bohr-orbit-grp.rev { animation-direction: reverse; animation-duration: 30s; }
+
+.pt-info-card {
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius);
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.pt-config-box {
+  background: var(--panel-deep); border: 1px solid var(--border-dim); border-radius: 8px;
+  padding: 8px 10px; font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--accent);
+  word-break: break-word;
+}
+
+/* Electron Transfer & Bonding Lab */
+.bond-lab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 680px) { .bond-lab-grid { grid-template-columns: 1fr; } }
+.bond-result-box {
+  background: var(--panel-deep); border: 1.5px solid var(--accent); border-radius: 10px;
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.bond-visual-svg { width: 100%; height: 145px; display: block; }
