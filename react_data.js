@@ -1,17 +1,16 @@
 /**
- * reactions_data.js v1.2 — Organic Alchemy Blocks, Recipes & Synthesis Challenges
- * New in v1.2 (IUPAC Blue Book 2013 Expansion):
- *  - Added HCl, HBr, NH₃, NaOH (OH⁻), O₃ (Ozone), Cyclohexene, Formic Acid,
- *    Bromoethane, Acetyl Chloride, Oxirane (Ethylene Oxide) & Pyridine
- *  - Added 26 new recipes (acylations, ring-openings, ozonolysis, Sₙ2, protonation)
- *    and 3 new Blue Book synthesis challenges
+ * react_data.js v1.3 — Organic Alchemy Blocks, Recipes & Synthesis Challenges (IUPAC 2013 PINs)
+ * Upgrades in v1.3:
+ *  - Added r_nabh4 (NaBH₄ / Borohydride) reagent block for carbonyl reduction
+ *  - Refined aromatic hydrogenation catalyst label & Blue Book PIN subtitles
+ *  - Expanded explainNoReaction() with Benzene + HX & Phenol/Haloalkane edge cases
  */
 (function (global) {
   'use strict';
 
   const BLOCKS = [
     // Reagents & Diagnostic Lab Tests
-    { id:'r_h2',      name:'H₂ Gas',           sub:'Hydrogenation',             th:'แก๊สไฮโดรเจน',           cat:'reagent', kind:'reagent', spec:'H2',    req:['cat'] },
+    { id:'r_h2',      name:'H₂ Gas',           sub:'Hydrogenation / Reduction', th:'แก๊สไฮโดรเจน',           cat:'reagent', kind:'reagent', spec:'H2',    req:['cat'] },
     { id:'r_o2',      name:'O₂ Gas',           sub:'Combustion / Oxidation',    th:'แก๊สออกซิเจน',           cat:'reagent', kind:'reagent', spec:'O=O',   req:['heat'] },
     { id:'r_o3',      name:'O₃ (Ozone)',       sub:'Ozonolysis (C=C Cleave)',   th:'โอโซน (โอโซโนไลซิส)',    cat:'reagent', kind:'reagent', spec:'O3',    req:[] },
     { id:'r_h2o2',    name:'H₂O₂',             sub:'Hydrogen Peroxide',         th:'ไฮโดรเจนเปอร์ออกไซด์',    cat:'reagent', kind:'reagent', spec:'HOOH',  req:[],           tags:['peroxide','oxidizer'] },
@@ -23,6 +22,7 @@
     { id:'r_hbr',     name:'HBr Acid',         sub:'Markovnikov Addition',      th:'กรดไฮโดรโบรมิก',         cat:'reagent', kind:'reagent', spec:'HBr',   req:[] },
     { id:'r_nh3',     name:'NH₃ (Ammonia)',    sub:'Amination / Amide',         th:'แอมโมเนีย',              cat:'reagent', kind:'reagent', spec:'NH3',   req:[] },
     { id:'r_naoh',    name:'NaOH (OH⁻)',       sub:'Base / Sₙ2 Substitution',   th:'โซเดียมไฮดรอกไซด์',      cat:'reagent', kind:'reagent', spec:'OH-',   req:[] },
+    { id:'r_nabh4',   name:'NaBH₄ (BH₄⁻)',     sub:'C=O → Alcohol Reduction',   th:'โซเดียมโบโรไฮไดรด์',      cat:'reagent', kind:'reagent', spec:'BH4-',  req:[] },
     { id:'r_pcc',     name:'PCC (Mild Ox)',    sub:'1° Alc → Ald',              th:'พีซีซี (ออกซิไดซ์อ่อน)',  cat:'reagent', kind:'reagent', req:[] },
     { id:'r_kmno4',   name:'KMnO₄ (Strong Ox)',sub:'Hot Ox / Baeyer',           th:'ด่างทับทิม',             cat:'reagent', kind:'test',    req:['heat'] },
     { id:'r_h2so4',   name:'H₂SO₄ (Dehydrate)',sub:'Alc → Alkene',              th:'กรดซัลฟิวริก',           cat:'reagent', kind:'reagent', spec:'H2SO4', req:['heat','acid'] },
@@ -36,18 +36,18 @@
     { id:'m_methane',     name:'Methane',          sub:'CH₄ (Natural Gas)',      th:'มีเทน',               cat:'hydrocarbon', kind:'mol', spec:'CH4',              tags:['alkane'] },
     { id:'m_ethene',      name:'Ethene',           sub:'CH₂=CH₂ (PE)',           th:'อีทีน',               cat:'hydrocarbon', kind:'mol', spec:'CH2=CH2',          tags:['alkene'] },
     { id:'m_propene',     name:'Propene',          sub:'CH₂=CHCH₃ (PP)',         th:'โพรพีน',              cat:'hydrocarbon', kind:'mol', spec:'CH2=CHCH3',        tags:['alkene'] },
-    { id:'m_ethyne',      name:'Ethyne',           sub:'HC≡CH (Acetylene)',      th:'อีไทน์ (อะเซทิลีน)',  cat:'hydrocarbon', kind:'mol', spec:'HC#CH',            tags:['alkyne'] },
+    { id:'m_ethyne',      name:'Acetylene',        sub:'Ethyne / HC≡CH (PIN)',   th:'อีไทน์ (อะเซทิลีน)',  cat:'hydrocarbon', kind:'mol', spec:'HC#CH',            tags:['alkyne'] },
     { id:'m_butane',      name:'Butane',           sub:'C₄H₁₀ (Alkane)',         th:'บิวเทน',              cat:'hydrocarbon', kind:'mol', spec:'CH3CH2CH2CH3',     tags:['alkane'] },
-    { id:'m_vcm',         name:'Vinyl Chloride',   sub:'CH₂=CHCl (PVC)',         th:'ไวนิลคลอไรด์',        cat:'hydrocarbon', kind:'mol', spec:'CH2=CHCl',         tags:['alkene'] },
+    { id:'m_vcm',         name:'Chloroethene',     sub:'Vinyl chloride / PVC',   th:'ไวนิลคลอไรด์',        cat:'hydrocarbon', kind:'mol', spec:'CH2=CHCl',         tags:['alkene'] },
     { id:'m_cyclohexene', name:'Cyclohexene',      sub:'C₆H₁₀ (Cyclic Alkene)',  th:'ไซโคลเฮกซีน',         cat:'hydrocarbon', kind:'mol', spec:'ring:cyclohexene', tags:['alkene'] },
 
     // Alcohols, Aldehydes, Ketones, Acids & Haloalkanes
     { id:'m_methanol', name:'Methanol',          sub:'CH₃OH',                    th:'เมทานอล',                cat:'functional', kind:'mol', spec:'HOCH3',            tags:['alc1'] },
-    { id:'m_ethanol',  name:'Ethanol (1°)',      sub:'CH₃CH₂OH',                 th:'เอทานอล',                cat:'functional', kind:'mol', spec:'CH3CH2OH',         tags:['alc1'] },
-    { id:'m_isoprop',  name:'Isopropanol (2°)',  sub:'CH₃CH(OH)CH₃',             th:'ไอโซโพรพานอล',           cat:'functional', kind:'mol', spec:'CH3CH(OH)CH3',     tags:['alc2'] },
-    { id:'m_tbut',     name:'tert-Butanol (3°)', sub:'(CH₃)₃COH',                th:'เทิร์ต-บิวทานอล',        cat:'functional', kind:'mol', spec:'CH3C(OH)(CH3)CH3', tags:['alc3'] },
-    { id:'m_ethanal',  name:'Ethanal',           sub:'CH₃CHO (Ald)',             th:'เอทานาล',                cat:'functional', kind:'mol', spec:'CH3CHO',           tags:['aldehyde'] },
-    { id:'m_acetone',  name:'Acetone',           sub:'Propan-2-one (Ket)',       th:'แอซีโตน',                cat:'functional', kind:'mol', spec:'CH3C(=O)CH3',      tags:['ketone'] },
+    { id:'m_ethanol',  name:'Ethanol',           sub:'CH₃CH₂OH (1° Alc)',        th:'เอทานอล',                cat:'functional', kind:'mol', spec:'CH3CH2OH',         tags:['alc1'] },
+    { id:'m_isoprop',  name:'Propan-2-ol',       sub:'Isopropanol (2° Alc)',     th:'ไอโซโพรพานอล',           cat:'functional', kind:'mol', spec:'CH3CH(OH)CH3',     tags:['alc2'] },
+    { id:'m_tbut',     name:'2-Methylpropan-2-ol',sub:'tert-Butanol (3° Alc)',   th:'เทิร์ต-บิวทานอล',        cat:'functional', kind:'mol', spec:'CH3C(OH)(CH3)CH3', tags:['alc3'] },
+    { id:'m_ethanal',  name:'Acetaldehyde',      sub:'Ethanal / CH₃CHO (PIN)', th:'เอทานาล',                cat:'functional', kind:'mol', spec:'CH3CHO',           tags:['aldehyde'] },
+    { id:'m_acetone',  name:'Propan-2-one',      sub:'Acetone (PIN)',            th:'แอซีโตน',                cat:'functional', kind:'mol', spec:'CH3C(=O)CH3',      tags:['ketone'] },
     { id:'m_formic',   name:'Formic Acid',       sub:'HCOOH (Methanoic)',        th:'กรดฟอร์มิก (กรดมด)',     cat:'functional', kind:'mol', spec:'HCOOH',            tags:['acid','aldehyde'] },
     { id:'m_acetic',   name:'Acetic Acid',       sub:'CH₃COOH (Vinegar)',        th:'กรดแอซีติก (น้ำส้มสายชู)',cat:'functional', kind:'mol', spec:'CH3COOH',          tags:['acid'] },
     { id:'m_bromoeth', name:'Bromoethane',       sub:'CH₃CH₂Br (1° Halide)',     th:'โบรโมอีเทน',             cat:'functional', kind:'mol', spec:'CH3CH2Br',         tags:['halide'] },
@@ -59,12 +59,12 @@
 
     // Aromatics
     { id:'m_benzene',  name:'Benzene',           sub:'C₆H₆',                     th:'เบนซีน',                 cat:'aromatic', kind:'mol', spec:'benzene:',            tags:['aromatic'] },
-    { id:'m_toluene',  name:'Toluene',           sub:'C₆H₅CH₃',                  th:'โทลูอีน',                cat:'aromatic', kind:'mol', spec:'benzene:1-CH3',       tags:['aromatic','alkylbenz'] },
-    { id:'m_phenol',   name:'Phenol',            sub:'C₆H₅OH',                   th:'ฟีนอล',                  cat:'aromatic', kind:'mol', spec:'benzene:1-OH',        tags:['aromatic','op_dir'] },
+    { id:'m_toluene',  name:'Toluene',           sub:'C₆H₅CH₃ (PIN)',            th:'โทลูอีน',                cat:'aromatic', kind:'mol', spec:'benzene:1-CH3',       tags:['aromatic','alkylbenz'] },
+    { id:'m_phenol',   name:'Phenol',            sub:'Benzenol / C₆H₅OH (PIN)',  th:'ฟีนอล',                  cat:'aromatic', kind:'mol', spec:'benzene:1-OH',        tags:['aromatic','op_dir'] },
     { id:'m_nitrob',   name:'Nitrobenzene',      sub:'C₆H₅NO₂',                  th:'ไนโตรเบนซีน',            cat:'aromatic', kind:'mol', spec:'benzene:1-NO2',       tags:['aromatic','m_dir'] },
-    { id:'m_salicyl',  name:'Salicylic Acid',    sub:'2-OH-Benzoic Acid',        th:'กรดซาลิไซลิก',           cat:'aromatic', kind:'mol', spec:'benzene:1-COOH,2-OH', tags:['aromatic','acid'] },
+    { id:'m_salicyl',  name:'2-Hydroxybenzoic acid',sub:'Salicylic acid (PIN)',  th:'กรดซาลิไซลิก',           cat:'aromatic', kind:'mol', spec:'benzene:1-COOH,2-OH', tags:['aromatic','acid'] },
     { id:'m_benzoic',  name:'Benzoic Acid',      sub:'C₆H₅COOH',                 th:'กรดเบนโซอิก',            cat:'aromatic', kind:'mol', spec:'benzene:1-COOH',      tags:['aromatic','acid','m_dir'] },
-    { id:'m_pchlorot', name:'p-Chlorotoluene',   sub:'Cl-C₆H₄-CH₃',              th:'พารา-คลอโรโทลูอีน',      cat:'aromatic', kind:'mol', spec:'benzene:1-CH3,4-Cl',  tags:['aromatic','alkylbenz'] }
+    { id:'m_pchlorot', name:'1-Chloro-4-methylbenzene',sub:'p-Chlorotoluene (PIN)',th:'พารา-คลอโรโทลูอีน',     cat:'aromatic', kind:'mol', spec:'benzene:1-CH3,4-Cl',  tags:['aromatic','alkylbenz'] }
   ];
 
   const RECIPES = [
@@ -78,7 +78,7 @@
       who:'Haloalkene monomers (CH₂=CHCl).',
       use:'Tough, waterproof PVC (#3) pipes, electrical cable insulation, and flooring.' },
 
-    // Hydrogenation
+    // Hydrogenation & Carbonyl Reduction
     { pair:['m_ethene','r_h2'], title:'Catalytic Hydrogenation (Alkene → Alkane)', prodName:'Ethane', prodSpec:'CH3CH3', byproduct:'', condTop:'Pt / Pd / Ni', condBot:'25 °C', req:['cat'],
       how:'H₂ adsorbs onto the metal catalyst surface and adds across the weaker C=C π-bond, converting sp² carbons to sp³.',
       who:'Alkenes (C=C), Alkynes (C≡C), and (under harsher conditions) Aromatic rings.',
@@ -95,10 +95,18 @@
       how:'H₂ adds syn across the ring double bond, converting cyclohexene smoothly into strain-free chair cyclohexane.',
       who:'Cyclic alkenes (like cyclohexene).',
       use:'Used to saturate ring intermediates in Nylon and pharmaceutical manufacturing.' },
-    { pair:['m_benzene','r_h2'], title:'Aromatic Hydrogenation (Difficult!)', prodName:'Cyclohexane', prodSpec:'ring:cyclohexane', byproduct:'', condTop:'Rh/C-ethanol', condBot:'or Pt-ether (3 H₂)', req:['cat'],
-      how:'Because benzene’s delocalized ring is extra stable, hydrogenation happens with difficulty and requires Rh/C or Pt catalyst + 3 H₂.',
+    { pair:['m_benzene','r_h2'], title:'Aromatic Hydrogenation (Difficult!)', prodName:'Cyclohexane', prodSpec:'ring:cyclohexane', byproduct:'', condTop:'Pt / Ni (3 H₂)', condBot:'200 °C, High P', req:['cat'],
+      how:'Because benzene’s delocalized ring is extra stable, hydrogenation happens with difficulty and requires Pt/Ni catalyst + high T/P.',
       who:'Aromatic rings (requires stronger catalysts than regular alkenes).',
       use:'Produces cyclohexane, the major industrial precursor for Nylon 6,6 fibers.' },
+    { pair:['m_acetone','r_nabh4'], title:'Ketone Reduction (Propan-2-one → Propan-2-ol)', prodName:'Propan-2-ol (2° Alcohol)', prodSpec:'CH3CH(OH)CH3', byproduct:'', condTop:'NaBH₄ / MeOH', condBot:'Hydride H⁻', req:[],
+      how:'Borohydride (BH₄⁻) delivers hydride (H⁻) to the electrophilic C=O carbon, reducing the ketone into a 2° alcohol.',
+      who:'Ketones (→ 2° Alcohol) and Aldehydes (→ 1° Alcohol).',
+      use:'Selective reduction of C=O bonds without affecting C=C double bonds.' },
+    { pair:['m_ethanal','r_nabh4'], title:'Aldehyde Reduction (Acetaldehyde → Ethanol)', prodName:'Ethanol (1° Alcohol)', prodSpec:'CH3CH2OH', byproduct:'', condTop:'NaBH₄ / MeOH', condBot:'Hydride H⁻', req:[],
+      how:'Nucleophilic H⁻ attacks the aldehyde carbonyl carbon, giving ethanol after protonation.',
+      who:'Aldehydes (→ 1° Alcohol).',
+      use:'Clean laboratory reduction of aldehydes to primary alcohols.' },
 
     // Hydrohalogenation & Ozonolysis
     { pair:['m_ethene','r_hbr'], title:'Hydrobromination (Ethene → Bromoethane)', prodName:'Bromoethane', prodSpec:'CH3CH2Br', byproduct:'', condTop:'HBr', condBot:'Electrophilic Add.', req:[],
@@ -110,44 +118,44 @@
       who:'Alkenes (C=C) + HCl.',
       use:'Chloroethane is used as a fast-evaporating topical numbing spray in sports medicine.' },
     { pair:['m_propene','r_hbr'], title:'Markovnikov Addition (Propene → 2-Bromopropane)', prodName:'2-Bromopropane', prodSpec:'CH3CH(Br)CH3', byproduct:'', condTop:'HBr (no peroxide)', condBot:'Markovnikov!', req:[],
-      how:'Markovnikov’s Rule: H⁺ adds to C1 (more H’s) so the more stable 2° carbocation forms at C2, where Br⁻ bonds!',
+      how:'Markovnikov’s Rule: H⁺ adds to the carbon with more H’s so the more stable 2° carbocation forms at C2, where Br⁻ bonds!',
       who:'Unsymmetrical alkenes + HX.',
       use:'Classic organic exam principle demonstrating carbocation stability (3° > 2° > 1°).' },
     { pair:['m_cyclohexene','r_hbr'], title:'Cyclic Addition (Cyclohexene → Bromocyclohexane)', prodName:'Bromocyclohexane', prodSpec:'bromocyclohexane', byproduct:'', condTop:'HBr', condBot:'RT', req:[],
       how:'HBr adds across the ring C=C double bond to attach a single –Br substituent onto cyclohexane.',
       who:'Cyclic alkenes + HX.',
       use:'Builds brominated ring precursors for Grignard reagents.' },
-    { pair:['m_ethene','r_o3'], title:'⚡ Ozonolysis (Cleaves C=C → Formaldehyde!)', prodName:'Methanal (Formaldehyde)', prodSpec:'H2C=O', byproduct:'2 eq H₂C=O', condTop:'1. O₃ (−78 °C)', condBot:'2. Zn / H₂O', req:[],
+    { pair:['m_ethene','r_o3'], title:'⚡ Ozonolysis (Cleaves C=C → Formaldehyde!)', prodName:'Formaldehyde (Methanal)', prodSpec:'H2C=O', byproduct:'2 eq H₂C=O', condTop:'1. O₃ (−78 °C)', condBot:'2. Zn / H₂O', req:[],
       how:'Ozone completely scissors the C=C double bond in half and caps both carbons with =O double bonds!',
       who:'Any Alkene (C=C) — reveals the exact position of double bonds in unknown molecules.',
       use:'Used analytically to map double-bond locations in natural oils and rubber polymers.' },
-    { pair:['m_propene','r_o3'], title:'⚡ Ozonolysis (Propene → Ethanal + Methanal)', prodName:'Ethanal (Acetaldehyde)', prodSpec:'CH3CHO', byproduct:'+ H₂C=O (Methanal)', condTop:'1. O₃', condBot:'2. DMS / Zn', req:[],
-      how:'Cleaving CH₃CH=CH₂ splits the molecule into a 2-carbon aldehyde (ethanal) and a 1-carbon aldehyde (methanal).',
+    { pair:['m_propene','r_o3'], title:'⚡ Ozonolysis (Propene → Acetaldehyde + Formaldehyde)', prodName:'Acetaldehyde (Ethanal)', prodSpec:'CH3CHO', byproduct:'+ H₂C=O (Formaldehyde)', condTop:'1. O₃', condBot:'2. DMS / Zn', req:[],
+      how:'Cleaving CH₃CH=CH₂ splits the molecule into a 2-carbon aldehyde (acetaldehyde) and a 1-carbon aldehyde (formaldehyde).',
       who:'Unsymmetrical alkenes (C=C).',
       use:'Clean oxidative cleavage route to aldehydes and ketones.' },
 
     // Blue Book 2013 Acyl Halide, Oxirane, Pyridine & Sₙ2 Reactions
-    { pair:['m_accl','r_h2o'], title:'Acyl Chloride Hydrolysis (Vigorous!)', prodName:'Acetic Acid (Ethanoic Acid)', prodSpec:'CH3COOH', byproduct:'+ HCl ↑', condTop:'H₂O', condBot:'Fast / Exothermic', req:[],
+    { pair:['m_accl','r_h2o'], title:'Acyl Chloride Hydrolysis (Vigorous!)', prodName:'Acetic Acid', prodSpec:'CH3COOH', byproduct:'+ HCl ↑', condTop:'H₂O', condBot:'Fast / Exothermic', req:[],
       how:'Cl⁻ is an excellent leaving group on the electrophilic C=O carbon, so water rapidly replaces –Cl with –OH.',
       who:'All Acyl Chlorides (R–COCl) react vigorously even with cold water.',
       use:'Demonstrates why acyl halides are the most reactive carboxylic acid derivatives!' },
-    { pair:['m_accl','m_ethanol'], title:'Fast Esterification (Acetyl Chloride → Ethyl Acetate)', prodName:'Ethyl Ethanoate (Ethyl Acetate)', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ HCl ↑', condTop:'Pyridine / RT', condBot:'No Heat Needed!', req:[],
+    { pair:['m_accl','m_ethanol'], title:'Fast Esterification (Acetyl Chloride → Ethyl Acetate)', prodName:'Ethyl Acetate', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ HCl ↑', condTop:'Pyridine / RT', condBot:'No Heat Needed!', req:[],
       how:'Ethanol attacks the strongly electrophilic C=O carbon of acetyl chloride, kicking out Cl⁻ to form an ester irreversibly.',
       who:'Acyl Chlorides + Alcohols / Phenols.',
       use:'Much faster and higher-yielding than Fischer esterification for making fragrances and drugs.' },
-    { pair:['m_accl','m_methanol'], title:'Fast Esterification (Acetyl Chloride → Methyl Acetate)', prodName:'Methyl Ethanoate (Methyl Acetate)', prodSpec:'CH3C(=O)OCH3', byproduct:'+ HCl ↑', condTop:'RT', condBot:'Irreversible', req:[],
+    { pair:['m_accl','m_methanol'], title:'Fast Esterification (Acetyl Chloride → Methyl Acetate)', prodName:'Methyl Acetate', prodSpec:'CH3C(=O)OCH3', byproduct:'+ HCl ↑', condTop:'RT', condBot:'Irreversible', req:[],
       how:'Methanol substitutes –Cl via nucleophilic acyl substitution to form methyl acetate.',
       who:'Acyl Chlorides + Alcohols.',
       use:'Clean lab route to esters at room temperature.' },
-    { pair:['m_accl','r_nh3'], title:'Amide Synthesis (Acetyl Chloride + NH₃ → Acetamide)', prodName:'Acetamide (Ethanamide)', prodSpec:'CH3C(=O)NH2', byproduct:'+ NH₄Cl', condTop:'2 eq NH₃', condBot:'RT', req:[],
+    { pair:['m_accl','r_nh3'], title:'Amide Synthesis (Acetyl Chloride + NH₃ → Acetamide)', prodName:'Acetamide', prodSpec:'CH3C(=O)NH2', byproduct:'+ NH₄Cl', condTop:'2 eq NH₃', condBot:'RT', req:[],
       how:'Ammonia attacks the acyl carbon and displaces Cl⁻, forming a stable primary amide (–CONH₂).',
       who:'Acyl Chlorides (or Anhydrides) + NH₃ / 1° or 2° Amines.',
       use:'Key step in synthesizing pharmaceuticals (like paracetamol) and Nylon polymers!' },
-    { pair:['r_ac2o','r_nh3'], title:'Amide Synthesis (Acetic Anhydride + NH₃)', prodName:'Acetamide (Ethanamide)', prodSpec:'CH3C(=O)NH2', byproduct:'+ CH₃COOH', condTop:'NH₃', condBot:'Warm', req:[],
+    { pair:['r_ac2o','r_nh3'], title:'Amide Synthesis (Acetic Anhydride + NH₃)', prodName:'Acetamide', prodSpec:'CH3C(=O)NH2', byproduct:'+ CH₃COOH', condTop:'NH₃', condBot:'Warm', req:[],
       how:'Nucleophilic ammonia cleaves the anhydride bridge to produce acetamide and acetic acid.',
       who:'Acid Anhydrides + Amines / NH₃.',
       use:'Safer industrial acylation method without corrosive HCl fumes.' },
-    { pair:['r_ac2o','m_ethanol'], title:'Anhydride Esterification → Ethyl Acetate', prodName:'Ethyl Ethanoate (Ethyl Acetate)', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ CH₃COOH', condTop:'H⁺ / Warm', condBot:'', req:[],
+    { pair:['r_ac2o','m_ethanol'], title:'Anhydride Esterification → Ethyl Acetate', prodName:'Ethyl Acetate', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ CH₃COOH', condTop:'H⁺ / Warm', condBot:'', req:[],
       how:'Ethanol attacks one carbonyl of acetic anhydride, releasing acetic acid as the leaving group.',
       who:'Acid Anhydrides + Alcohols.',
       use:'Used to make cellulose acetate (eyeglass frames & film) and esters.' },
@@ -209,11 +217,11 @@
       how:'H₂O₂ oxidizes the C=C π-bond cleanly into a vicinal diol containing two adjacent –OH groups.',
       who:'Alkenes (C=C).',
       use:'Produces safe, food-grade propylene glycol used in cosmetics, moisturizers, and food flavorings.' },
-    { pair:['m_ethanol','r_h2o2'], title:'Green Peroxide Oxidation (Ethanol → Ethanal)', prodName:'Ethanal (Acetaldehyde)', prodSpec:'CH3CHO', byproduct:'+ 2 H₂O', condTop:'H₂O₂ / Fe²⁺ or Cat', condBot:'Mild Oxidation', req:[],
+    { pair:['m_ethanol','r_h2o2'], title:'Green Peroxide Oxidation (Ethanol → Acetaldehyde)', prodName:'Acetaldehyde (Ethanal)', prodSpec:'CH3CHO', byproduct:'+ 2 H₂O', condTop:'H₂O₂ / Fe²⁺ or Cat', condBot:'Mild Oxidation', req:[],
       how:'Hydrogen peroxide oxidizes the 1° alcohol C–OH bond into a C=O aldehyde while reducing H₂O₂ cleanly into water.',
       who:'1° and 2° alcohols.',
       use:'Cleaner alternative to toxic chromium oxidizers in modern green chemistry.' },
-    { pair:['m_ethanal','r_h2o2'], title:'Peroxide Oxidation (Ethanal → Acetic Acid)', prodName:'Acetic Acid (Ethanoic Acid)', prodSpec:'CH3COOH', byproduct:'+ H₂O', condTop:'H₂O₂ (aq)', condBot:'Warm', req:[],
+    { pair:['m_ethanal','r_h2o2'], title:'Peroxide Oxidation (Acetaldehyde → Acetic Acid)', prodName:'Acetic Acid', prodSpec:'CH3COOH', byproduct:'+ H₂O', condTop:'H₂O₂ (aq)', condBot:'Warm', req:[],
       how:'H₂O₂ inserts an oxygen atom into the aldehyde C–H bond to yield a carboxylic acid with only water as byproduct.',
       who:'Aldehydes (R–CHO).',
       use:'Clean industrial oxidation of aldehydes without heavy-metal waste.' },
@@ -223,7 +231,7 @@
       use:'Industrial route to catechol, used to manufacture vanillin flavor and antioxidants.' },
 
     // CO & CO₂ Reactions
-    { pair:['m_methanol','r_co'], title:'🏭 Monsanto Process (Methanol + CO → Acetic Acid!)', prodName:'Acetic Acid (Ethanoic Acid)', prodSpec:'CH3COOH', byproduct:'100% Atom Economy!', condTop:'Rh / HI Catalyst', condBot:'180 °C, High P', req:['heat','cat'],
+    { pair:['m_methanol','r_co'], title:'🏭 Monsanto Process (Methanol + CO → Acetic Acid!)', prodName:'Acetic Acid', prodSpec:'CH3COOH', byproduct:'100% Atom Economy!', condTop:'Rh / HI Catalyst', condBot:'180 °C, High P', req:['heat','cat'],
       how:'CO inserts directly into the C–O bond of methanol using a rhodium-iodide catalyst, building the –COOH group with zero waste!',
       who:'Methanol + Carbon Monoxide (CO).',
       use:'Produces over 80% of the world’s industrial acetic acid (for PVA glue, PET, and vinegar!).' },
@@ -255,7 +263,7 @@
       how:'Captured greenhouse CO₂ is hydrogenated with renewable H₂ to synthesize carbon-neutral liquid methanol.',
       who:'CO₂ + H₂.',
       use:'Core carbon-recycling technology turning captured CO₂ into sustainable shipping & aviation fuel!' },
-    { pair:['m_phenol','r_co2'], title:'💊 Kolbe–Schmitt Reaction (Phenol + CO₂ → Salicylic Acid!)', prodName:'Salicylic Acid', prodSpec:'benzene:1-COOH,2-OH', byproduct:'', condTop:'1. NaOH, CO₂, Δ', condBot:'2. H⁺ Workup', req:['heat'],
+    { pair:['m_phenol','r_co2'], title:'💊 Kolbe–Schmitt Reaction (Phenol + CO₂ → Salicylic Acid!)', prodName:'2-Hydroxybenzoic acid', prodSpec:'benzene:1-COOH,2-OH', byproduct:'', condTop:'1. NaOH, CO₂, Δ', condBot:'2. H⁺ Workup', req:['heat'],
       how:'Phenoxide attacks electrophilic CO₂ selectively at the ortho position, installing a –COOH group right next to –OH!',
       who:'Phenol + CO₂ (under base & pressure).',
       use:'Industrial step that turns phenol and CO₂ into Salicylic Acid — the direct precursor to Aspirin!' },
@@ -306,7 +314,7 @@
       who:'Alkenes (C=C).',
       use:'Produces millions of tons of industrial ethanol for solvents and E20/E85 gasohol.' },
     { pair:['m_propene','r_h2o'], title:'Markovnikov Hydration (Propene → Isopropanol)', prodName:'Propan-2-ol (2° Alcohol)', prodSpec:'CH3CH(OH)CH3', byproduct:'', condTop:'H₂O / H⁺', condBot:'Markovnikov', req:['acid'],
-      how:'Markovnikov’s Rule: H⁺ adds to the carbon with MORE hydrogens (C1) so the more stable 2° carbocation forms at C2, where –OH attaches!',
+      how:'Markovnikov’s Rule: H⁺ adds to the carbon with more H’s so the more stable 2° carbocation forms at C2, where –OH attaches!',
       who:'Unsymmetrical alkenes (like propene or but-1-ene).',
       use:'Commercial synthesis of rubbing alcohol (isopropanol) disinfectant.' },
     { pair:['m_cyclohexene','r_h2o'], title:'Hydration (Cyclohexene → Cyclohexanol)', prodName:'Cyclohexanol', prodSpec:'cyclohexanol', byproduct:'', condTop:'H₂O / H⁺', condBot:'Catalyst', req:['acid'],
@@ -328,7 +336,7 @@
       use:'Produces isobutene for synthetic butyl rubber in car tires.' },
 
     // PCC & KMnO4 Oxidations
-    { pair:['m_ethanol','r_pcc'], title:'Mild Oxidation (1° Alcohol → Aldehyde)', prodName:'Ethanal (Acetaldehyde)', prodSpec:'CH3CHO', byproduct:'+ H₂O', condTop:'PCC / CH₂Cl₂', condBot:'Anhydrous', req:[],
+    { pair:['m_ethanol','r_pcc'], title:'Mild Oxidation (1° Alcohol → Aldehyde)', prodName:'Acetaldehyde (Ethanal)', prodSpec:'CH3CHO', byproduct:'+ H₂O', condTop:'PCC / CH₂Cl₂', condBot:'Anhydrous', req:[],
       how:'Without water present, PCC removes 2 H atoms cleanly and STOPS at the aldehyde without over-oxidizing to carboxylic acid.',
       who:'1° alcohols → Aldehydes; 2° alcohols → Ketones. 3° alcohols do NOT react.',
       use:'Crucial in perfume and pharmaceutical synthesis when you want an aldehyde, not vinegar!' },
@@ -344,7 +352,7 @@
       how:'Removes the single α-H and O–H hydrogen to create a C=O ketone.',
       who:'2° alcohols.',
       use:'Clean laboratory synthesis of ketones.' },
-    { pair:['m_ethanal','r_kmno4'], title:'Aldehyde Oxidation (Ethanal → Acetic Acid)', prodName:'Acetic Acid (Ethanoic Acid)', prodSpec:'CH3COOH', byproduct:'+ MnO₂ ↓', condTop:'KMnO₄ / H⁺', condBot:'Purple → Brown', req:[],
+    { pair:['m_ethanal','r_kmno4'], title:'Aldehyde Oxidation (Acetaldehyde → Acetic Acid)', prodName:'Acetic Acid', prodSpec:'CH3COOH', byproduct:'+ MnO₂ ↓', condTop:'KMnO₄ / H⁺', condBot:'Purple → Brown', req:[],
       how:'Aldehydes oxidize effortlessly — an oxygen atom inserts into the C–H bond of –CHO to form –COOH.',
       who:'Aldehydes (R–CHO) oxidize easily; Ketones resist mild oxidation!',
       use:'Explains why opened wine turns sour into vinegar when exposed to oxygen.' },
@@ -358,7 +366,7 @@
       how:'Hot KMnO₄ chews off the entire alkyl side chain down to the benzylic carbon, turning it into –COOH while leaving the stable benzene ring intact!',
       who:'Alkylbenzenes that have at least ONE benzylic C–H hydrogen.',
       use:'Industrial route to benzoic acid food preservative (and p-xylene → terephthalic acid for PET bottles!).' },
-    { pair:['m_pchlorot','r_kmno4'], title:'Selective Benzylic Oxidation (p-Chlorotoluene)', prodName:'p-Chlorobenzoic Acid', prodSpec:'benzene:1-COOH,4-Cl', byproduct:'+ MnO₂ ↓', condTop:'KMnO₄ / OH⁻, 100°C', condBot:'then H⁺', req:['heat'],
+    { pair:['m_pchlorot','r_kmno4'], title:'Selective Benzylic Oxidation (p-Chlorotoluene)', prodName:'4-Chlorobenzoic acid', prodSpec:'benzene:1-COOH,4-Cl', byproduct:'+ MnO₂ ↓', condTop:'KMnO₄ / OH⁻, 100°C', condBot:'then H⁺', req:['heat'],
       how:'Hot KMnO₄ selectively oxidizes the –CH₃ group to –COOH, while the ring –Cl substituent stays untouched.',
       who:'Substituted alkylbenzenes with benzylic hydrogens.',
       use:'Used to make pharmaceutical building blocks and dyes.' },
@@ -384,23 +392,23 @@
       use:'Classic exam principle: electron-withdrawing groups direct incoming substituents to meta!' },
 
     // Esterification & Aspirin
-    { pair:['m_acetic','m_ethanol'], title:'Fischer Esterification (Fruity Pear Ester!)', prodName:'Ethyl Ethanoate (Ethyl Acetate)', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ H₂O', condTop:'conc. H₂SO₄', condBot:'Reflux (Δ)', req:['heat','acid'],
+    { pair:['m_acetic','m_ethanol'], title:'Fischer Esterification (Fruity Pear Ester!)', prodName:'Ethyl acetate', prodSpec:'CH3C(=O)OCH2CH3', byproduct:'+ H₂O', condTop:'conc. H₂SO₄', condBot:'Reflux (Δ)', req:['heat','acid'],
       how:'Carboxylic acid loses –OH and alcohol loses –H to expel H₂O and form a sweet-smelling ester linkage (–COO–).',
       who:'Any Carboxylic Acid (–COOH) + Alcohol (–OH) with acid catalyst & heat.',
       use:'Gives pear/banana/pineapple fruit flavors and serves as nail polish remover.' },
-    { pair:['m_acetic','m_methanol'], title:'Fischer Esterification → Methyl Acetate', prodName:'Methyl Ethanoate', prodSpec:'CH3C(=O)OCH3', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
+    { pair:['m_acetic','m_methanol'], title:'Fischer Esterification → Methyl Acetate', prodName:'Methyl acetate', prodSpec:'CH3C(=O)OCH3', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
       how:'Condensation of acetic acid and methanol forms an ester bond and releases water.',
       who:'Carboxylic Acids + Alcohols.',
       use:'Fast-evaporating, low-toxicity glue & nail-polish solvent.' },
-    { pair:['m_benzoic','m_methanol'], title:'Fischer Esterification → Methyl Benzoate', prodName:'Methyl Benzoate', prodSpec:'benzene:1-COOCH3', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
+    { pair:['m_benzoic','m_methanol'], title:'Fischer Esterification → Methyl Benzoate', prodName:'Methyl benzoate', prodSpec:'benzene:1-COOCH3', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
       how:'Benzoic acid condenses with methanol under acid heat to form a fragrant aromatic ester.',
       who:'Aromatic carboxylic acids + alcohols.',
       use:'Used in floral perfumes (feijoa / ylang-ylang scent).' },
-    { pair:['m_salicyl','m_methanol'], title:'Esterification → Wintergreen Oil!', prodName:'Methyl Salicylate', prodSpec:'benzene:1-COOCH3,2-OH', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
+    { pair:['m_salicyl','m_methanol'], title:'Esterification → Wintergreen Oil!', prodName:'Methyl 2-hydroxybenzoate', prodSpec:'benzene:1-COOCH3,2-OH', byproduct:'+ H₂O', condTop:'H₂SO₄', condBot:'Δ', req:['heat','acid'],
       how:'The –COOH of salicylic acid reacts with methanol to form methyl salicylate, leaving the phenol –OH intact.',
       who:'Salicylic acid + Methanol.',
       use:'Active minty pain-relieving ingredient in sports muscle rubs (Counterpain/balms)!' },
-    { pair:['m_salicyl','r_ac2o'], title:'💊 Aspirin Synthesis (Acetylation!)', prodName:'Aspirin (Acetylsalicylic Acid)', prodSpec:'benzene:1-COOH,2-OCOCH3', byproduct:'+ CH₃COOH', condTop:'H₃PO₄ / H₂SO₄', condBot:'Warm', req:['acid'],
+    { pair:['m_salicyl','r_ac2o'], title:'💊 Aspirin Synthesis (Acetylation!)', prodName:'2-(Acetyloxy)benzoic acid', prodSpec:'benzene:1-COOH,2-OCOCH3', byproduct:'+ CH₃COOH', condTop:'H₃PO₄ / H₂SO₄', condBot:'Warm', req:['acid'],
       how:'The phenolic –OH of salicylic acid attacks acetic anhydride, converting irritating phenol into a gentler ester (–OCOCH₃).',
       who:'Phenols / Alcohols + Acetic Anhydride.',
       use:'One of the most famous medical syntheses in history — produces Aspirin painkiller!' },
@@ -426,14 +434,14 @@
 
   const CHALLENGES = [
     { id:'c1', title:'Make Vinegar (Acetic Acid) starting from Ethene (2 steps)', hint:'Step 1: Ethene + H₂O/H⁺ → Ethanol. Step 2: Ethanol + KMnO₄ → Acetic Acid!', target:'Acetic Acid' },
-    { id:'c2', title:'Synthesize Aspirin from Salicylic Acid (1 step)', hint:'Merge Salicylic Acid + Acetic Anhydride!', target:'Aspirin' },
-    { id:'c3', title:'Make Wintergreen Oil (Methyl Salicylate) (1 step)', hint:'Merge Salicylic Acid + Methanol (Fischer Esterification)!', target:'Methyl Salicylate' },
+    { id:'c2', title:'Synthesize Aspirin from 2-Hydroxybenzoic acid (1 step)', hint:'Merge 2-Hydroxybenzoic acid + Acetic Anhydride!', target:'2-(Acetyloxy)benzoic acid' },
+    { id:'c3', title:'Make Wintergreen Oil (Methyl salicylate) (1 step)', hint:'Merge 2-Hydroxybenzoic acid + Methanol (Fischer Esterification)!', target:'Methyl 2-hydroxybenzoate' },
     { id:'c4', title:'Oxidize Toluene into Benzoic Acid preservative (1 step)', hint:'Merge Toluene + KMnO₄ (Strong Ox)!', target:'Benzoic Acid' },
-    { id:'c5', title:'Test which compound gives a Silver Mirror with Tollens’ Reagent!', hint:'Try Ethanal (aldehyde) or Formic Acid with Tollens’ Test!', target:'Mirror' },
-    { id:'c6', title:'Make Pear Scent (Ethyl Acetate) from Acetic Acid + Ethanol', hint:'Merge Acetic Acid + Ethanol (Esterification)!', target:'Ethyl Ethanoate' },
+    { id:'c5', title:'Test which compound gives a Silver Mirror with Tollens’ Reagent!', hint:'Try Acetaldehyde (aldehyde) or Formic Acid with Tollens’ Test!', target:'Mirror' },
+    { id:'c6', title:'Make Pear Scent (Ethyl acetate) from Acetic Acid + Ethanol', hint:'Merge Acetic Acid + Ethanol (Esterification)!', target:'Ethyl acetate' },
     { id:'c7', title:'Demonstrate Meta-Direction on Nitrobenzene!', hint:'Merge Nitrobenzene + Cl₂ / FeCl₃ → 1-Chloro-3-nitrobenzene!', target:'1-Chloro-3-nitrobenzene' },
     { id:'c8', title:'Industrial Monsanto Process: Make Acetic Acid from Methanol + CO!', hint:'Merge Methanol + CO (Carbon Monoxide)!', target:'Acetic Acid' },
-    { id:'c9', title:'Turn Phenol + CO₂ into Salicylic Acid (Kolbe–Schmitt)!', hint:'Merge Phenol + CO₂ (Carbon Dioxide)!', target:'Salicylic Acid' },
+    { id:'c9', title:'Turn Phenol + CO₂ into 2-Hydroxybenzoic acid (Kolbe–Schmitt)!', hint:'Merge Phenol + CO₂ (Carbon Dioxide)!', target:'2-Hydroxybenzoic acid' },
     { id:'c10', title:'Green Chemistry: Oxidize Ethene into Ethylene Glycol using H₂O₂!', hint:'Merge Ethene + H₂O₂ (Hydrogen Peroxide)!', target:'Ethane-1,2-diol' },
     { id:'c11', title:'Blue Book PIN Challenge: Open Oxirane into 2-Chloroethan-1-ol!', hint:'Merge Oxirane + HCl Acid!', target:'2-Chloroethan-1-ol' },
     { id:'c12', title:'Blue Book "-ium" Challenge: Protonate Pyridine into Pyridin-1-ium!', hint:'Merge Pyridine + HCl Acid!', target:'Pyridin-1-ium' },
@@ -455,8 +463,9 @@
     const hasTag = (t) => (a.tags && a.tags.includes(t)) || (b.tags && b.tags.includes(t));
     if (ids.has('r_br2') && hasTag('alkane')) return { title:'❌ No Reaction in the Dark!', msg:'Alkanes only have strong C–C and C–H single bonds. Orange Br₂ water stays ORANGE unless strong UV light is added for radical substitution!' };
     if (ids.has('r_br2') && hasTag('aromatic')) return { title:'❌ No Addition! (Stays Orange)', msg:'Benzene’s delocalized aromatic ring is too stable for simple Br₂ water addition — it needs a Lewis acid catalyst (FeBr₃/FeCl₃) to substitute!' };
+    if ((ids.has('r_hcl') || ids.has('r_hbr')) && ids.has('m_benzene')) return { title:'❌ No HX Addition to Benzene!', msg:'Unlike isolated C=C alkenes, benzene’s aromatic π-cloud will not add HCl or HBr across a bond.' };
     if ((ids.has('r_kmno4') || ids.has('r_pcc')) && hasTag('alc3')) return { title:'❌ No Oxidation! (3° Alcohol)', msg:'A 3° alcohol has ZERO α-hydrogens on its C–OH carbon, so PCC and KMnO₄ cannot oxidize it without breaking C–C bonds!' };
-    if (ids.has('r_kmno4') && hasTag('ketone')) return { title:'❌ No Reaction! (Ketone)', msg:'Ketones have no C–H bond on the carbonyl carbon, so they resist oxidation (unlike aldehydes!).' };
+    if ((ids.has('r_kmno4') || ids.has('r_pcc')) && hasTag('ketone')) return { title:'❌ No Oxidation! (Ketone)', msg:'Ketones have no C–H bond on the carbonyl carbon, so they resist oxidation (unlike aldehydes!).' };
     if (ids.has('r_tollens') && hasTag('ketone')) return { title:'❌ No Silver Mirror! (Negative Tollens’ Test)', msg:'Ketones do NOT react with Tollens’ reagent — only Aldehydes (R–CHO) and Formic acid form a silver mirror!' };
     if (ids.has('r_nahco3') && (ids.has('m_phenol') || hasTag('alc1') || hasTag('alc2') || hasTag('alc3'))) return { title:'❌ No CO₂ Fizz! (Too Weakly Acidic)', msg:'Phenols (pKₐ ≈ 10) and Alcohols (pKₐ ≈ 16) are weaker acids than carbonic acid (pKₐ ≈ 6.4), so they CANNOT fizz with NaHCO₃ — only Carboxylic Acids fizz!' };
     if (ids.has('r_kmno4') && ids.has('m_benzene')) return { title:'❌ Stays Purple! (Benzene Resists KMnO₄)', msg:'Unsubstituted benzene has no benzylic side chain and resists KMnO₄ — unlike alkenes or toluene!' };
@@ -464,5 +473,5 @@
     return { title:'❌ No Standard Reaction', msg:`${a.name} + ${b.name} do not react directly under standard lab conditions. Pick one compound and look at the glowing green ✨ Pair highlights!` };
   }
 
-  global.ChemReactData = { BLOCKS, RECIPES, CHALLENGES, getCompatibleIds, explainNoReaction, version: '1.2.0' };
+  global.ChemReactData = { BLOCKS, RECIPES, CHALLENGES, getCompatibleIds, explainNoReaction, version: '1.3.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

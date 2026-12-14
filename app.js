@@ -1,21 +1,67 @@
 /**
- * app.js v5.2 — Valence Organic Chemistry 6-Mode PWA Orchestrator
- * Features:
- *  - Integrates tutorial_hand.js v2.0 for first-time tutorials across ALL 6 modes
- *  - 10-second level timer that glows the Hint button (.hint-glow) on unsolved levels
- *  - 10 Unlimited topics + 16 categorized Manual H levels + XP/Rank Account Dashboard
+ * app.js v5.3 — Valence Organic Chemistry 6-Mode PWA Orchestrator
+ * Upgrades in v5.3:
+ *  - iOS/iPadOS "Add to Home Screen" guide + Service Worker "Update Ready" reload prompt
+ *  - rAF-throttled drag & pinch/pan for 60 FPS across phones/tablets + 3D pause when hidden
+ *  - Tap-to-cycle bonds in Play modes, specific valence error feedback & universal `?` Mode Help
+ *  - Clear IUPAC PIN vs. Common Name badge, topic-safe Manual H progression & B⁻ valence accuracy
+ *  - Clean window.ChemApp bridge (for subj_router.js) + window.runChemSelfTest() chemistry auditor
  */
 (() => {
   'use strict';
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  /* --- PWA OFFLINE SERVICE WORKER, UPDATE TOAST & CROSS-PLATFORM INSTALL --- */
+  let swRefreshing = false;
+  function showSwUpdateBanner(reg) {
+    if (document.getElementById('swUpdateBanner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'swUpdateBanner';
+    bar.className = 'inapp-banner';
+    bar.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:9990;box-shadow:0 8px 24px rgba(0,0,0,0.45);max-width:min(92vw,380px);';
+    bar.innerHTML = `<span>✨ New version ready offline!</span><button type="button" class="btn xs emerald" id="swReloadNowBtn">Reload</button><button type="button" class="btn xs" id="swDismissBtn">✕</button>`;
+    document.body.appendChild(bar);
+    bar.querySelector('#swDismissBtn').addEventListener('click', () => bar.remove());
+    bar.querySelector('#swReloadNowBtn').addEventListener('click', () => {
+      if (reg && reg.waiting) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+      window.location.reload();
+    });
   }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) showSwUpdateBanner(reg);
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showSwUpdateBanner(reg);
+          });
+        });
+      }).catch(() => {});
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swRefreshing) return;
+      swRefreshing = true;
+      window.location.reload();
+    });
+  }
+
+  const isStandalonePWA = () =>
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+  const isIOSDevice = () =>
+    /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
   let deferredInstallPrompt = null;
   window.addEventListener('beforeinstallprompt', (ev) => {
-    ev.preventDefault(); deferredInstallPrompt = ev;
+    ev.preventDefault();
+    deferredInstallPrompt = ev;
     const btn = document.getElementById('installAppBtn');
-    if (btn) btn.style.display = 'inline-flex';
+    if (btn && !isStandalonePWA()) btn.style.display = 'inline-flex';
   });
 
   const P = window.ChemPuzzles || {};
@@ -35,8 +81,11 @@
   const ELEMENTS = (window.ChemBuilderLayout && window.ChemBuilderLayout.DEFAULT_VALENCE) || {
     H:1,B:3,C:4,N:3,O:2,F:1,Al:3,Si:4,P:3,S:2,Cl:1,Br:1,I:1,Na:1,Mg:2,K:1,Ca:2,Fe:3,Cu:2,Zn:2
   };
-  const GROUP_VE = (window.ChemNomData && window.ChemNomData.GROUP_VE) || { H:1,B:3,C:4,N:5,O:6,F:7,Si:4,P:5,S:6,Cl:7,Br:7,I:7 };
-  const EL_CI = {}; Object.keys(ELEMENTS).forEach(k => { EL_CI[k.toLowerCase()] = k; });
+  const GROUP_VE = (window.ChemNomData && window.ChemNomData.GROUP_VE) || {
+    H:1,B:3,C:4,N:5,O:6,F:7,Al:3,Si:4,P:5,S:6,Cl:7,Br:7,I:7
+  };
+  const EL_CI = {};
+  Object.keys(ELEMENTS).forEach((k) => { EL_CI[k.toLowerCase()] = k; });
   const HALOGENS = new Set(['F','Cl','Br','I','At']);
   const NONMETALS = new Set(['H','C','N','O','F','P','S','Cl','Se','Br','I','He','Ne','Ar','Kr','Xe','Rn']);
   const METALLOIDS = new Set(['B','Si','Ge','As','Sb','Te','At']);
@@ -45,6 +94,7 @@
   function octetTargetValence(el, q) {
     if (isMetal(el)) return q > 0 ? q : (ELEMENTS[el] || 1);
     const gv = GROUP_VE[el];
+    if (gv === 3) return q < 0 ? Math.min(4, 3 - q) : Math.max(0, 3 - q);
     if (gv === 4) return q === 0 ? 4 : 3;
     if (gv >= 5 && gv <= 7) return Math.max(0, Math.min(6, (8 - gv) + q));
     return ELEMENTS[el] ?? 1;
@@ -65,6 +115,49 @@
   const SKEL_STYLES = ['ring', 'condensed', 'full', 'skeletal'];
   const SKEL_LABELS = { ring:'⭕ Ring', condensed:'CH₃–CH₂', full:'Full C&H', skeletal:'Skeletal' };
 
+  const MODE_HELP = {
+    demo: {
+      title: '🎓 Demo Mode Guide',
+      steps: [
+        'Drag from one atom to another (straight or 45°) to form a single bond.',
+        'Drag again—or tap any existing bond—to cycle Single (–), Double (=), Triple (≡), or remove.',
+        'Every atom turns green when its valence shell is satisfied. Tap ▶ Play to watch an example.'
+      ]
+    },
+    unlimited: {
+      title: '∞ Unlimited Mode Guide',
+      steps: [
+        'Pick a chemistry topic (Alkanes, Rings, Oxygen, Nitrogen, etc.) and tap 🎲 New.',
+        'Connect all atoms into one single molecule so 0 free electrons remain.',
+        'Stuck? Tap 💡 Hint (glows after 10 s) or tap any bond to cycle its order.'
+      ]
+    },
+    manualh: {
+      title: '🧪 Manual H Mode Guide',
+      steps: [
+        'You start with only the heavy skeleton (C, O, N, etc.).',
+        'Tap empty blue grid dots to place Hydrogen (H) atoms around the heavy atoms.',
+        'Drag between atoms to bond them—tap a user-placed H anytime to remove it.'
+      ]
+    },
+    builder: {
+      title: '🛠️ Builder & 3D Lab Guide',
+      steps: [
+        'Tap dots to stamp atoms, or type a Formula, Condensed Formula, or IUPAC/Common Name and tap ⚡ Build.',
+        'Switch Structure tabs to ✏️ Draw freehand, 📷 Scan/Trace a photo, or 🧊 inspect in 3D.',
+        'Tap any atom to edit charge/element, tap a bond to lock 🔒 it, or switch to ▶ Play to puzzle-solve your creation.'
+      ]
+    },
+    react: {
+      title: '⚗️ React Alchemy Guide',
+      steps: [
+        'Tap a chemical card on the shelf (or type ANY compound above the bench) to load Slot A.',
+        'Valid reaction partners glow green on the shelf—pick one for Slot B and tap ⚡ Mix!',
+        'Toggle Challenge Mode for synthesis missions, or open any product directly in Builder & 3D.'
+      ]
+    }
+  };
+
   const state = {
     mode:'demo', showElements:true, showLonePairs:true, show3D:false,
     textbookSkeletal:true, skeletalStyle:'ring', showExplainOverlay:false,
@@ -78,7 +171,7 @@
     drawTool:'pen', drawStrokes:[], drawStamps:[], drawActions:[], activeStroke:null,
     drag:null, inlineTarget:null, selectedAtomId:null, popoverAtomId:null, movingAtomId:null, hintPair:null,
     hintGlowTimer:null, hintGlowActive:false,
-    solvedBannerDismissed:false, wasSolved:false
+    solvedBannerDismissed:false, wasSolved:false, organicVisible:true
   };
 
   const $ = (id) => document.getElementById(id);
@@ -93,7 +186,7 @@
   const openAccountBtn = $('openAccountBtn'), installAppBtn = $('installAppBtn');
   const toggle3dBtn = $('toggle3dBtn'), toggleTextbookBtn = $('toggleTextbookBtn'), toggleSkeletalCHBtn = $('toggleSkeletalCHBtn');
   const skeletalSvg = $('skeletalSvg'), skeletalTabs = $('skeletalTabs');
-  const drawCanvas = $('drawCanvas'), drawCtx = drawCanvas.getContext('2d');
+  const drawCanvas = $('drawCanvas'), drawCtx = drawCanvas ? drawCanvas.getContext('2d') : null;
   const viewer3dCanvas = $('viewer3dCanvas'), toolbar3d = $('toolbar3d'), modal3d = $('modal3d'), modal3dCanvas = $('modal3dCanvas'), modal3dTitle = $('modal3dTitle');
   const drawToolbar = $('drawToolbar'), imageToolbar = $('imageToolbar'), drawDetectStat = $('drawDetectStat');
   const skeletalImgWrap = $('skeletalImgWrap'), skeletalImg = $('skeletalImg'), uploadPlaceholder = $('uploadPlaceholder');
@@ -111,18 +204,103 @@
   const chemDexModal = $('chemDexModal'), dexGrid = $('dexGrid'), dexSearchInp = $('dexSearchInp'), dexCountBadge = $('dexCountBadge');
   const accountModal = $('accountModal'), accStatusBox = $('accStatusBox'), accMsg = $('accMsg'), accSyncArea = $('accSyncArea');
 
+  if (boardSvg) boardSvg.style.touchAction = 'none';
+  if (drawCanvas) drawCanvas.style.touchAction = 'none';
+  if (installAppBtn && isIOSDevice() && !isStandalonePWA()) installAppBtn.style.display = 'inline-flex';
   if (window.Chem3D) { window.Chem3D.attach(viewer3dCanvas); window.Chem3D.attach(modal3dCanvas); }
   if (UI.wrapChemRenderForTheme) UI.wrapChemRenderForTheme();
 
   let toastTimer = null;
   function showToast(msg, kind = '') {
-    boardToast.textContent = msg; boardToast.className = 'show' + (kind ? ' ' + kind : '');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { boardToast.className = ''; }, 2600);
+    if (!boardToast) return;
+    boardToast.textContent = msg;
+    boardToast.className = 'show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { boardToast.className = ''; }, 2600);
   }
+
+  /* --- UNIVERSAL MODE HELP & iOS INSTALL MODAL --- */
+  let modeHelpModal = null;
+  function openModeHelp(modeKey = state.mode) {
+    if (modeKey === 'quiz') {
+      const qModal = $('qsTutModal');
+      if (qModal) { qModal.classList.add('show'); return; }
+    }
+    const cfg = MODE_HELP[modeKey] || MODE_HELP.demo;
+    if (!modeHelpModal) {
+      modeHelpModal = document.createElement('div');
+      modeHelpModal.id = 'modeHelpModal';
+      modeHelpModal.className = 'modal-backdrop';
+      modeHelpModal.innerHTML = `
+        <div class="modal-card" style="width:min(480px,100%);">
+          <div class="card-header">
+            <span id="mhTitle" class="card-title" style="color:var(--accent);">Guide</span>
+            <button type="button" class="btn xs" id="mhCloseBtn">✕</button>
+          </div>
+          <div id="mhBody" class="qs-tut-list"></div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
+            <button type="button" class="btn sm purple" id="mhReplayBtn">▶ Replay Hand Guide</button>
+            <button type="button" class="btn sm primary" id="mhGotItBtn">Got It!</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modeHelpModal);
+      modeHelpModal.addEventListener('click', (e) => { if (e.target === modeHelpModal) modeHelpModal.classList.remove('show'); });
+      modeHelpModal.querySelector('#mhCloseBtn').addEventListener('click', () => modeHelpModal.classList.remove('show'));
+      modeHelpModal.querySelector('#mhGotItBtn').addEventListener('click', () => modeHelpModal.classList.remove('show'));
+      modeHelpModal.querySelector('#mhReplayBtn').addEventListener('click', () => {
+        modeHelpModal.classList.remove('show');
+        if (TH.clearModeSeen) TH.clearModeSeen(state.mode);
+        else if (TH.resetAllTutorials) TH.resetAllTutorials();
+        triggerModeTutorialIfFirstTime(state.mode, 120, true);
+      });
+    }
+    modeHelpModal.querySelector('#mhTitle').textContent = cfg.title;
+    modeHelpModal.querySelector('#mhBody').innerHTML = cfg.steps
+      .map((s, i) => `<div class="qs-tut-item"><h4>Step ${i + 1}</h4><p>${s}</p></div>`).join('');
+    modeHelpModal.querySelector('#mhReplayBtn').style.display = TH.startModeTutorial ? 'inline-flex' : 'none';
+    modeHelpModal.classList.add('show');
+  }
+
+  let iosInstallModal = null;
+  function openIOSInstallGuide() {
+    if (!iosInstallModal) {
+      iosInstallModal = document.createElement('div');
+      iosInstallModal.className = 'modal-backdrop';
+      iosInstallModal.innerHTML = `
+        <div class="modal-card" style="width:min(420px,100%);">
+          <div class="card-header">
+            <span class="card-title" style="color:var(--accent);">📲 Install Valence on iPhone / iPad</span>
+            <button type="button" class="btn xs" id="iosInstClose">✕</button>
+          </div>
+          <div class="qs-tut-list">
+            <div class="qs-tut-item"><h4>1. Open in Safari</h4><p>If you opened this inside Messenger or LINE, tap <b>⋯ → Open in Safari</b> first.</p></div>
+            <div class="qs-tut-item"><h4>2. Tap Share (⎋)</h4><p>Tap the <b>Share</b> icon in Safari's toolbar, scroll down, and tap <b>Add to Home Screen</b>.</p></div>
+            <div class="qs-tut-item"><h4>3. Play 100% Offline</h4><p>Launch Valence from your Home Screen anytime—even in Airplane Mode!</p></div>
+          </div>
+        </div>`;
+      document.body.appendChild(iosInstallModal);
+      iosInstallModal.addEventListener('click', (e) => { if (e.target === iosInstallModal) iosInstallModal.classList.remove('show'); });
+      iosInstallModal.querySelector('#iosInstClose').addEventListener('click', () => iosInstallModal.classList.remove('show'));
+    }
+    iosInstallModal.classList.add('show');
+  }
+
+  /* --- 3D ENGINE POWER-SAVING PAUSE --- */
+  function sync3DPauseState() {
+    if (!window.Chem3D || typeof window.Chem3D.setPaused !== 'function') return;
+    const active3D =
+      !document.hidden &&
+      state.organicVisible &&
+      state.mode !== 'react' &&
+      state.mode !== 'quiz' &&
+      (state.show3D || (modal3d && modal3d.classList.contains('show')));
+    window.Chem3D.setPaused(!active3D);
+  }
+  document.addEventListener('visibilitychange', sync3DPauseState);
 
   /* --- 10-SECOND HINT BUTTON GLOW TIMER --- */
   function applyHintGlowDOM() {
-    const subHint = subbar.querySelector('[data-act="hint"]');
+    const subHint = subbar ? subbar.querySelector('[data-act="hint"]') : null;
     if (subHint) subHint.classList.toggle('hint-glow', state.hintGlowActive && state.mode !== 'quiz');
     const qHint = $('qsHintBtn');
     if (qHint) qHint.classList.toggle('hint-glow', state.hintGlowActive && state.mode === 'quiz');
@@ -151,23 +329,28 @@
     const p = window.ChemStorage.getPrefs();
     document.body.classList.toggle('paper-theme', !!p.paperTheme);
     document.body.classList.toggle('show-th', !!p.bilingualTH);
-    toggleThemeBtn.textContent = p.paperTheme ? '🌙 Dark' : '☀️ Paper';
-    toggleLangBtn.classList.toggle('active', !!p.bilingualTH);
+    if (toggleThemeBtn) toggleThemeBtn.textContent = p.paperTheme ? '🌙 Dark' : '☀️ Paper';
+    if (toggleLangBtn) toggleLangBtn.classList.toggle('active', !!p.bilingualTH);
     syncAccountBadge();
     if (UI.refreshAllChemSVGs) UI.refreshAllChemSVGs();
   }
 
   function syncAccountBadge() {
-    if (!window.ChemStorage) return;
+    if (!window.ChemStorage || !openAccountBtn) return;
     const st = window.ChemStorage.getStatus();
     openAccountBtn.textContent = st.mode === 'account' ? `👤 ${st.username}` : '👤 Guest';
     openAccountBtn.classList.toggle('emerald', st.mode === 'account');
     openAccountBtn.classList.toggle('primary', st.mode !== 'account');
-    if (accountModal.classList.contains('show')) renderAccountModal();
+    if (accountModal && accountModal.classList.contains('show')) renderAccountModal();
   }
 
   function updateEngineBadges() {
-    const setP = (id, ok, txt) => { const el = $(id); el.textContent = ok ? `✓ ${txt}` : `Add ${txt}`; el.className = ok ? 'engine-pill' : 'engine-pill fallback'; };
+    const setP = (id, ok, txt) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = ok ? `✓ ${txt}` : `Add ${txt}`;
+      el.className = ok ? 'engine-pill' : 'engine-pill fallback';
+    };
     setP('compoundsBadge', Array.isArray(window.CUSTOM_COMPOUNDS), `${(window.CUSTOM_COMPOUNDS || []).length} items`);
     setP('engineBadge', !!(window.ChemNomenclature && window.ChemNomenclature.predictProperties), 'IUPAC 2013');
     setP('builderBadge', !!(window.ChemBuilder && window.ChemBuilder.buildFromName), 'builder');
@@ -181,11 +364,17 @@
   function doUndo() { if (!state.undoStack.length) return; state.redoStack.push(snapshotBoard()); restoreSnap(state.undoStack.pop()); }
   function doRedo() { if (!state.redoStack.length) return; state.undoStack.push(snapshotBoard()); restoreSnap(state.redoStack.pop()); }
   function clearHistory() { state.undoStack = []; state.redoStack = []; syncUndoButtons(); }
-  function syncUndoButtons() { undoBtn.disabled = !state.undoStack.length; redoBtn.disabled = !state.redoStack.length; }
+  function syncUndoButtons() { if (undoBtn) undoBtn.disabled = !state.undoStack.length; if (redoBtn) redoBtn.disabled = !state.redoStack.length; }
 
   const SVG_W = 760, SVG_H = 520;
   function getViewBox() { const vw = SVG_W / state.zoom, vh = SVG_H / state.zoom; return { vx:(SVG_W - vw)/2 + state.panX, vy:(SVG_H - vh)/2 + state.panY, vw, vh }; }
-  function applyZoomViewBox() { const { vx, vy, vw, vh } = getViewBox(); boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`); zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`; if (TH.reposition) TH.reposition(); }
+  function applyZoomViewBox() {
+    if (!boardSvg) return;
+    const { vx, vy, vw, vh } = getViewBox();
+    boardSvg.setAttribute('viewBox', `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`);
+    if (zoomLbl) zoomLbl.textContent = `${Math.round(state.zoom * 100)}%`;
+    if (TH.reposition) TH.reposition();
+  }
   function resetZoom() { state.zoom = 1; state.panX = 0; state.panY = 0; applyZoomViewBox(); }
   function getLayout() { const step = Math.min(state.cols > 1 ? (SVG_W - 104) / (state.cols - 1) : SVG_W, state.rows > 1 ? (SVG_H - 88) / (state.rows - 1) : SVG_H, 96); return { step, ox:(SVG_W - step*(state.cols-1))/2, oy:(SVG_H - step*(state.rows-1))/2, nodeR:Math.max(12, Math.min(25, step*0.31)) }; }
   function cellToXY(r, c) { const { step, ox, oy } = getLayout(); return { x:ox + c*step, y:oy + r*step }; }
@@ -277,7 +466,7 @@
   const computeCondensed = (info) => info.connected ? computeCondensedFromGraph(info.nodes, info.adj, info.rings) : '—';
   const computeCondensedForLayout = (layout) => { const info = R.analyzeLayout ? R.analyzeLayout(layout) : { nodes:[], adj:new Map(), rings:0 }; return computeCondensedFromGraph(info.nodes, info.adj, info.rings); };
 
-  /* --- PER-MODE FIRST-TIME TUTORIALS (via tutorial_hand.js v2.0) --- */
+  /* --- PER-MODE FIRST-TIME TUTORIALS (via tutorial_hand.js / ui_guides.js) --- */
   function orientHCIds(aId, bId) { const na = getNode(aId), nb = getNode(bId); return (na && nb && nb.el === 'H' && na.el !== 'H') ? [bId, aId] : [aId, bId]; }
   function findOpenCellNear(atom) {
     for (const st of [1, 2]) for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]]) {
@@ -288,27 +477,28 @@
     return null;
   }
 
-  function triggerModeTutorialIfFirstTime(mode = state.mode, delay = 320) {
-    if (!TH.startModeTutorial || TH.hasSeenMode(mode)) return;
-    if (mode === 'demo' && state.demoIndex === 0 && state.edges.size === 0 && DEMOS[0]) {
-      const miss = (DEMOS[0].solution || []).filter(([a,b,o]) => ((state.edges.get(edgeKey(a,b))||{order:0}).order) < o);
+  function triggerModeTutorialIfFirstTime(mode = state.mode, delay = 320, force = false) {
+    if (!TH.startModeTutorial || (!force && TH.hasSeenMode && TH.hasSeenMode(mode))) return;
+    if (mode === 'demo' && DEMOS[state.demoIndex]) {
+      const d = DEMOS[state.demoIndex];
+      const miss = (d.solution || []).filter(([a,b,o]) => ((state.edges.get(edgeKey(a,b))||{order:0}).order) < o);
       if (!miss.length) return;
       const hc = miss.find(([a,b]) => { const na=getNode(a), nb=getNode(b); return na&&nb&&((na.el==='H'&&nb.el==='C')||(na.el==='C'&&nb.el==='H')); }) || miss[0];
       const [fId, tId] = orientHCIds(hc[0], hc[1]), nf = getNode(fId), nt = getNode(tId);
-      if (nf && nt) TH.startModeTutorial('demo', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to bond`, delay });
+      if (nf && nt) TH.startModeTutorial('demo', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to bond`, delay, force });
     } else if (mode === 'unlimited' && state.unlimitedSolution.length) {
       const [a, b] = state.unlimitedSolution[0], [fId, tId] = orientHCIds(a, b), nf = getNode(fId), nt = getNode(tId);
-      if (nf && nt) TH.startModeTutorial('unlimited', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to solve!`, delay });
+      if (nf && nt) TH.startModeTutorial('unlimited', { nodeId:fId }, { nodeId:tId }, { label:`Drag ${nf.el} → ${nt.el} to solve!`, delay, force });
     } else if (mode === 'manualh') {
       const nh = state.nodes.find(n => n.el !== 'H'), cell = nh ? findOpenCellNear(nh) : null;
-      if (cell) TH.startModeTutorial('manualh', cell, null, { kind:'tap', label:'Tap dot to place H, then drag to bond!', delay });
+      if (cell) TH.startModeTutorial('manualh', cell, null, { kind:'tap', label:'Tap dot to place H, then drag to bond!', delay, force });
     } else if (mode === 'builder') {
-      TH.startModeTutorial('builder', { r:Math.floor(state.rows/2), c:Math.floor(state.cols/2) }, null, { kind:'tap', label:'Tap any dot to stamp C, or type a formula!', delay });
+      TH.startModeTutorial('builder', { r:Math.floor(state.rows/2), c:Math.floor(state.cols/2) }, null, { kind:'tap', label:'Tap any dot to stamp C, or type a formula!', delay, force });
     } else if (mode === 'react') {
-      TH.startModeTutorial('react', '#alchShelfGrid .alch-block', null, { kind:'tap', label:'Tap a compound — partners glow green!', delay:380 });
+      TH.startModeTutorial('react', '#alchShelfGrid .alch-block', null, { kind:'tap', label:'Tap a compound — partners glow green!', delay:380, force });
     } else if (mode === 'quiz') {
       const targetSel = ['#qBoxHex.show #qHexSvg', '#qBoxLewis.show #qLewSvg', '#qBoxNaming.show #qNameInput', '#qBoxCondensed.show #qCondInput', '#qBoxChoices.show .qs-choice'].find(s => document.querySelector(s));
-      if (targetSel) TH.startModeTutorial('quiz', targetSel, null, { kind:'tap', label:'Answer here, then tap ✓ Check!', delay:420 });
+      if (targetSel) TH.startModeTutorial('quiz', targetSel, null, { kind:'tap', label:'Answer here, then tap ✓ Check!', delay:420, force });
     }
   }
 
@@ -399,8 +589,8 @@
   }
 
   /* --- POPOVER & BOARD MUTATIONS --- */
-  function closeAtomPopover() { atomPopover.classList.remove('show', 'below'); state.popoverAtomId = null; }
-  function cancelMoveMode() { state.movingAtomId = null; moveHintPill.classList.remove('show'); }
+  function closeAtomPopover() { if (atomPopover) atomPopover.classList.remove('show', 'below'); state.popoverAtomId = null; }
+  function cancelMoveMode() { state.movingAtomId = null; if (moveHintPill) moveHintPill.classList.remove('show'); }
   function openAtomPopover(node) {
     TH.hide && TH.hide(); state.popoverAtomId = node.id; state.selectedAtomId = node.id;
     const p = cellToXY(node.r, node.c), pos = svgToStagePx(p.x, p.y);
@@ -421,24 +611,45 @@
   function resizeGrid(dR, dC) { const nr=Math.max(4,Math.min(18,state.rows+dR)), nc=Math.max(4,Math.min(20,state.cols+dC)); if (state.nodes.some(n=>n.r>=nr||n.c>=nc)) return showToast('Edge atoms block shrink','danger'); pushUndo(); state.rows=nr; state.cols=nc; renderAll(); }
 
   function tryToggleBridge(aId, bId, opts = {}) {
-    const a = getNode(aId), b = getNode(bId); if (!a || !b || a.id === b.id) return false;
-    if (!getBridgeDir(a, b) || !isClear(a, b) || wouldCross(a, b)) { if (!opts.silent) showToast('Invalid or crossing bond path', 'danger'); return false; }
+    const a = getNode(aId), b = getNode(bId);
+    if (!a || !b || a.id === b.id) return false;
+    if (!getBridgeDir(a, b) || !isClear(a, b)) {
+      if (!opts.silent) showToast('Draw straight or 45° with no atom in between', 'danger');
+      return false;
+    }
+    if (wouldCross(a, b)) {
+      if (!opts.silent) showToast('Bonds cannot cross each other', 'danger');
+      return false;
+    }
     const key = edgeKey(a.id, b.id), ex = state.edges.get(key) || { a:Math.min(a.id,b.id), b:Math.max(a.id,b.id), order:0, fixed:false };
     if (ex.fixed && !(state.mode==='builder'&&state.builderSubmode==='edit')) { if (!opts.silent) showToast('🔒 Fixed bond', 'danger'); return false; }
-    if (!opts.skipUndo) pushUndo(); clearHint();
-    if (state.mode === 'demo' && state.demoIndex === 0 && TH.markModeSeen) TH.markModeSeen('demo');
-    if (ex.order >= 3) { state.edges.delete(key); return true; }
-    if (a.valence - usedValence(a.id) <= 0 || b.valence - usedValence(b.id) <= 0) {
-      if (ex.order > 0) { state.edges.delete(key); return true; }
-      if (!opts.skipUndo) state.undoStack.pop(); if (!opts.silent) showToast('Insufficient electrons', 'danger'); return false;
+    if (!opts.skipUndo) pushUndo();
+    clearHint();
+    if (TH.markModeSeen) {
+      if (state.mode === 'demo' && state.demoIndex === 0) TH.markModeSeen('demo');
+      else if (state.mode === 'unlimited' || state.mode === 'manualh') TH.markModeSeen(state.mode);
     }
-    state.edges.set(key, { a:Math.min(a.id,b.id), b:Math.max(a.id,b.id), order:ex.order+1, fixed:ex.fixed }); return true;
+    if (ex.order >= 3) { state.edges.delete(key); return true; }
+    const usedA = usedValence(a.id), usedB = usedValence(b.id);
+    if (a.valence - usedA <= 0 || b.valence - usedB <= 0) {
+      if (ex.order > 0) { state.edges.delete(key); return true; }
+      if (!opts.skipUndo) state.undoStack.pop();
+      if (!opts.silent) {
+        const full = (a.valence - usedA <= 0) ? a : b;
+        const used = (full === a) ? usedA : usedB;
+        showToast(`${full.el} already has ${used}/${full.valence} bonds!`, 'danger');
+      }
+      return false;
+    }
+    state.edges.set(key, { a:Math.min(a.id,b.id), b:Math.max(a.id,b.id), order:ex.order+1, fixed:ex.fixed });
+    if (window.ChemFunUX && window.ChemFunUX.haptic && !opts.silent) window.ChemFunUX.haptic(10);
+    return true;
   }
 
   /* --- MODE LOADERS --- */
   function stopAutoPlay() { if (state.autoPlayTimer) { clearTimeout(state.autoPlayTimer); state.autoPlayTimer = null; } state.virtualCursor = null; }
-  function hideBanner() { completeBanner.classList.remove('show'); }
-  function hideInlineInput() { inlineInputWrap.classList.remove('show'); state.inlineTarget = null; }
+  function hideBanner() { if (completeBanner) completeBanner.classList.remove('show'); }
+  function hideInlineInput() { if (inlineInputWrap) inlineInputWrap.classList.remove('show'); state.inlineTarget = null; }
   function resetEdges(keepF = true) { if (!keepF) { state.edges.clear(); return; } for (const [k,e] of state.edges.entries()) if (!e.fixed) state.edges.delete(k); }
 
   function switchToMode(m) {
@@ -457,6 +668,7 @@
       renderAll(); if (window.ChemQuiz) window.ChemQuiz.start(); scheduleHintGlow();
       setTimeout(() => { UI.refreshAllChemSVGs && UI.refreshAllChemSVGs(); triggerModeTutorialIfFirstTime('quiz'); }, 90);
     }
+    sync3DPauseState();
   }
 
   function loadDemo(idx) {
@@ -500,12 +712,21 @@
   }
   function loadManualH(idx) {
     if (!MANUAL_H_LEVELS.length) return;
-    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); state.manualHIndex = idx; state.resFP = ''; state.resHybrid = false;
-    const lvl = MANUAL_H_LEVELS[((idx%MANUAL_H_LEVELS.length)+MANUAL_H_LEVELS.length)%MANUAL_H_LEVELS.length];
+    stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom();
+    const normIdx = ((idx % MANUAL_H_LEVELS.length) + MANUAL_H_LEVELS.length) % MANUAL_H_LEVELS.length;
+    state.manualHIndex = normIdx; state.resFP = ''; state.resHybrid = false;
+    const lvl = MANUAL_H_LEVELS[normIdx];
     state.rows=lvl.rows; state.cols=lvl.cols; state.nodes=lvl.heavy.map(n=>({charge:0,...n})); state.edges=new Map(); state.manualHHeavySol=lvl.heavySol.map(x=>[...x]);
     state.nextNodeId=100; state.selectedAtomId=null; state.solvedBannerDismissed=false; state.wasSolved=false; hideBanner(); renderAll();
     scheduleHintGlow();
     requestAnimationFrame(() => triggerModeTutorialIfFirstTime('manualh', 280));
+  }
+  function nextManualHInTopic() {
+    const filtered = MANUAL_H_LEVELS.map((l, i) => ({ l, i })).filter(x => state.manualHTopic === 'ALL' || x.l.topic === state.manualHTopic);
+    if (!filtered.length) return loadManualH(state.manualHIndex + 1);
+    const pos = filtered.findIndex(x => x.i === state.manualHIndex);
+    const nextItem = filtered[(pos + 1) % filtered.length];
+    loadManualH(nextItem ? nextItem.i : filtered[0].i);
   }
   function loadEmptyBuilder() {
     stopAutoPlay(); hideInlineInput(); closeAtomPopover(); cancelMoveMode(); clearHint(); clearHistory(); resetZoom(); stopHintGlow();
@@ -530,7 +751,7 @@
   function commitInlineSymbol() {
     if (!state.inlineTarget) return;
     const m = inlineSymbolInput.value.trim().match(/^([A-Za-z]{1,2})(\d)?([+-])?$/), sym = m ? EL_CI[m[1].toLowerCase()] : null;
-    if (!sym) return showToast('Enter valid symbol (e.g. C, O-, N+, P5, S6)', 'danger');
+    if (!sym) return showToast('Enter valid symbol (e.g. C, O-, N+, B-, P5, S6)', 'danger');
     const q = m[3]==='+'?1:m[3]==='-'?-1:0, val = m[2]!==undefined?Number(m[2]):octetTargetValence(sym,q);
     pushUndo();
     if (state.inlineTarget.editNodeId !== undefined) { const n = getNode(state.inlineTarget.editNodeId); if (n) { n.el=sym; n.valence=Math.max(usedValence(n.id),val); n.charge=q; } }
@@ -633,12 +854,16 @@
   }
 
   function renderSkeletal(info) {
-    if (!R.renderGraphSVG) return;
+    if (!R.renderGraphSVG || !skeletalSvg) return;
     skeletalSvg.innerHTML = R.renderGraphSVG(info, { width:330, height:175, wrap:false, style:state.skeletalStyle||'ring', textbook:state.textbookSkeletal, selectedAtomId:state.selectedAtomId, padX:84, padY:54, maxScale:46, emptyText:'Stamp atoms, sketch, or pick an example' });
   }
   function renderInspector(info) {
     const n = state.selectedAtomId !== null ? getNode(state.selectedAtomId) : null;
-    if (!n) { inspectorContent.innerHTML = `<span class="hint-text">Tap atom to sync 2D↔Skeletal↔3D &amp; inspect Hybridization • 2-finger pan/pinch</span>`; clearInspectBtn.style.display='none'; return; }
+    if (!n) {
+      inspectorContent.innerHTML = `<span class="hint-text">Drag atom → atom • Tap bond for –/=/≡ • Tap atom for 3D &amp; Hybrid • 2-finger pinch</span>`;
+      clearInspectBtn.style.display = 'none';
+      return;
+    }
     const e = inspectAtomLocal(n, info), qStr = e.formalCharge===0?'0':(e.formalCharge>0?`+${e.formalCharge}`:String(e.formalCharge));
     const hNote = n.el === 'C' ? `<span class="insp-chip">Hidden H: <b>${(info.adj.get(n.id)||[]).filter(nb => getNode(nb.to).el === 'H').length}</b></span>` : '';
     inspectorContent.innerHTML = `<span class="insp-chip"><b>${n.el}${toSupCharge(e.formalCharge)}</b></span><span class="insp-chip">Hybrid: <b>${e.hybridization}</b></span><span class="insp-chip">Shape: <b>${e.geometry}</b></span><span class="insp-chip">LP: <b>${e.lonePairs}</b></span>${hNote}<span class="insp-chip">FC: <b>${qStr}</b></span>`;
@@ -654,11 +879,11 @@
   function sync3DHighlight() { if (window.Chem3D) window.Chem3D.setOptions({ selectedAtomId: state.selectedAtomId }); }
   function sync3DControls() {
     const o = window.Chem3D ? window.Chem3D.getOptions() : { style:'ball-stick', autoSpin:true, showLabels:true, mirrorMode:false, polarityMode:false }, sf = o.style === 'space-fill';
-    ['style3dBtn','mStyle3dBtn'].forEach(id => { $(id).textContent = sf ? 'Space-Fill' : 'Ball-Stick'; $(id).classList.toggle('active', sf); });
-    ['spin3dBtn','mSpin3dBtn'].forEach(id => $(id).classList.toggle('active', o.autoSpin));
-    ['labels3dBtn','mLabels3dBtn'].forEach(id => $(id).classList.toggle('active', o.showLabels));
-    ['mirror3dBtn','mMirror3dBtn'].forEach(id => $(id).classList.toggle('active', !!o.mirrorMode));
-    ['polarity3dBtn','mPolarity3dBtn'].forEach(id => $(id).classList.toggle('active', !!o.polarityMode));
+    ['style3dBtn','mStyle3dBtn'].forEach(id => { const el=$(id); if (el) { el.textContent = sf ? 'Space-Fill' : 'Ball-Stick'; el.classList.toggle('active', sf); } });
+    ['spin3dBtn','mSpin3dBtn'].forEach(id => { const el=$(id); if (el) el.classList.toggle('active', o.autoSpin); });
+    ['labels3dBtn','mLabels3dBtn'].forEach(id => { const el=$(id); if (el) el.classList.toggle('active', o.showLabels); });
+    ['mirror3dBtn','mMirror3dBtn'].forEach(id => { const el=$(id); if (el) el.classList.toggle('active', !!o.mirrorMode); });
+    ['polarity3dBtn','mPolarity3dBtn'].forEach(id => { const el=$(id); if (el) el.classList.toggle('active', !!o.polarityMode); });
   }
   function syncViewerLayers(infoOpt) {
     const info = infoOpt || analyzeGraph(), isB = state.mode==='builder', isEdit = isB && state.builderSubmode==='edit', tab = isB ? state.builderSkeletalTab : 'auto';
@@ -682,8 +907,10 @@
     $('drawToolRow').querySelectorAll('[data-dtool]').forEach(b => b.classList.toggle('active', b.dataset.dtool === state.drawTool));
     if (window.Chem3D && (state.show3D || modal3d.classList.contains('show'))) { window.Chem3D.setOptions({ showLonePairs: state.showLonePairs, selectedAtomId: state.selectedAtomId }); window.Chem3D.update(info, getNode); modal3dTitle.textContent = `🧊 ${computeCommonName(info)} — ${computeMolFormula(info.nodes)}`; }
     sync3DControls();
+    sync3DPauseState();
   }
   function redrawSketchCanvas() {
+    if (!drawCtx) return;
     drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); drawCtx.save();
     const isPaper = document.body.classList.contains('paper-theme');
     const prev = (window.ChemBuilder && window.ChemBuilder.analyzeDrawingPreview) ? window.ChemBuilder.analyzeDrawingPreview(state.drawStrokes, state.drawStamps) : { vertices:[], edges:[] };
@@ -718,6 +945,24 @@
     const autoMol = computeMolFormula(info.nodes), autoCond = computeCondensed(info), autoName = computeCommonName(info);
     const meta = (window.ChemNomenclature && window.ChemNomenclature.lookupCompoundMeta) ? window.ChemNomenclature.lookupCompoundMeta(info, getNode) : null;
     thaiNameVal.textContent = meta && meta.th ? `🇹🇭 ${meta.th}` : ''; thaiNameVal.classList.toggle('has-th', !!(meta && meta.th));
+
+    // Explicit IUPAC PIN vs. Common Name clarity line (without altering commonNameVal.textContent)
+    let pinEl = $('pinMetaLine');
+    if (!pinEl && boxName && thaiNameVal) {
+      pinEl = document.createElement('div');
+      pinEl.id = 'pinMetaLine';
+      pinEl.className = 'hint-text';
+      pinEl.style.fontSize = '10.5px';
+      thaiNameVal.insertAdjacentElement('afterend', pinEl);
+    }
+    if (pinEl) {
+      if (meta && meta.iupac && meta.display && meta.iupac.toLowerCase() !== meta.display.toLowerCase()) {
+        pinEl.innerHTML = `<b style="color:var(--accent);">IUPAC PIN:</b> ${meta.iupac} • <b style="color:var(--amber);">Common:</b> ${meta.display}`;
+        pinEl.style.display = 'block';
+      } else {
+        pinEl.style.display = 'none';
+      }
+    }
 
     let dailyEl = $('dailyLifeCard');
     if (!dailyEl && boxName) { dailyEl = document.createElement('div'); dailyEl.id = 'dailyLifeCard'; dailyEl.className = 'daily-life-card'; boxName.appendChild(dailyEl); }
@@ -788,23 +1033,28 @@
     stampBar.classList.toggle('show', state.mode === 'builder' && state.builderSubmode === 'edit');
     $('elStampGroup').querySelectorAll('[data-stamp]').forEach(b => b.classList.toggle('active', b.dataset.stamp === state.stampEl));
 
+    const helpBtn = `<button class="btn purple sm" data-act="modeHelp" title="How to Play">?</button>`;
+
     if (state.mode === 'demo' && DEMOS.length) {
       const doneCnt = UI.completedDemoCount ? UI.completedDemoCount() : 0;
       const opts = DEMOS.map((d, i) => `<option value="${i}" ${i===state.demoIndex?'selected':''}>${d.title}${UI.isDemoCompleted && UI.isDemoCompleted(i) ? ' ✓' : ''}</option>`).join('');
-      subbar.innerHTML = `<div class="subbar-group"><select id="demoSelect" class="ctrl-select">${opts}</select><span id="demoProgressPill" class="demo-progress-pill${doneCnt>=DEMOS.length?' all-done':''}">✓ ${doneCnt}/${DEMOS.length}</span><span class="fg-pill">${DEMOS[state.demoIndex].group}</span></div><div class="subbar-group"><button class="btn sm" data-act="demoPrev">◀</button><button class="btn sm" data-act="demoNext">▶</button><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn primary sm" data-act="demoPlay">▶ Play <span class="th-lbl">เล่น</span></button><button class="btn emerald sm" data-act="demoComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
+      subbar.innerHTML = `<div class="subbar-group"><select id="demoSelect" class="ctrl-select">${opts}</select><span id="demoProgressPill" class="demo-progress-pill${doneCnt>=DEMOS.length?' all-done':''}">✓ ${doneCnt}/${DEMOS.length}</span><span class="fg-pill">${DEMOS[state.demoIndex].group}</span></div><div class="subbar-group"><button class="btn sm" data-act="demoPrev">◀</button><button class="btn sm" data-act="demoNext">▶</button><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn primary sm" data-act="demoPlay">▶ Play <span class="th-lbl">เล่น</span></button><button class="btn emerald sm" data-act="demoComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button>${helpBtn}</div>`;
     } else if (state.mode === 'unlimited') {
       const uOpts = (UNLIMITED_TOPICS.length ? UNLIMITED_TOPICS : [{ id:'small', label:'Small (3 Heavy)' }, { id:'medium', label:'Medium (4 Heavy)' }, { id:'large', label:'Large (5 Heavy)' }, { id:'ring', label:'Closed Ring' }])
         .map(t => `<option value="${t.id}" ${state.unlimitedSize===t.id?'selected':''}>${t.label}</option>`).join('');
-      subbar.innerHTML = `<div class="subbar-group"><select id="unlimitedSizeSel" class="ctrl-select">${uOpts}</select><button class="btn primary sm" data-act="newUnlimited">🎲 New <span class="th-lbl">สุ่มใหม่</span></button></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="unlimitedComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button></div>`;
+      subbar.innerHTML = `<div class="subbar-group"><select id="unlimitedSizeSel" class="ctrl-select">${uOpts}</select><button class="btn primary sm" data-act="newUnlimited">🎲 New <span class="th-lbl">สุ่มใหม่</span></button></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="unlimitedComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="reset">↺</button>${helpBtn}</div>`;
     } else if (state.mode === 'manualh' && MANUAL_H_LEVELS.length) {
       const tOpts = MANUAL_H_TOPICS.map(t => `<option value="${t.id}" ${state.manualHTopic===t.id?'selected':''}>${t.label}</option>`).join('');
       const filteredLvls = MANUAL_H_LEVELS.map((l, i) => ({ l, i })).filter(x => state.manualHTopic === 'ALL' || x.l.topic === state.manualHTopic);
       const opts = filteredLvls.map(({ l, i }, k) => `<option value="${i}" ${state.manualHIndex===i?'selected':''}>${k+1}. ${l.name}</option>`).join('');
-      subbar.innerHTML = `<div class="subbar-group">${tOpts ? `<select id="manualHTopicSel" class="ctrl-select" style="max-width:175px;">${tOpts}</select>` : ''}<select id="manualHSelect" class="ctrl-select">${opts}</select></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="manualHComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="resetManualH">↺</button></div>`;
+      subbar.innerHTML = `<div class="subbar-group">${tOpts ? `<select id="manualHTopicSel" class="ctrl-select" style="max-width:175px;">${tOpts}</select>` : ''}<select id="manualHSelect" class="ctrl-select">${opts}</select></div><div class="subbar-group"><button class="btn amber sm" data-act="hint">💡 Hint <span class="th-lbl">ใบ้</span></button><button class="btn emerald sm" data-act="manualHComplete">✨ Solve <span class="th-lbl">เฉลย</span></button><button class="btn sm" data-act="resetManualH">↺</button>${helpBtn}</div>`;
     } else if (state.mode === 'builder') {
-      subbar.innerHTML = `<div class="subbar-group"><button class="btn sm ${state.builderSubmode==='edit'?'active':''}" data-act="builderEdit">✏️ Edit <span class="th-lbl">แก้ไข</span></button><button class="btn sm ${state.builderSubmode==='play'?'active':''}" data-act="builderPlay">▶ Play <span class="th-lbl">เล่น</span></button><select id="builderPresetSel" class="ctrl-select">${buildCustomExamplesOptions()}</select><button class="btn emerald sm" data-act="openLib">📂 Saved <span class="th-lbl">คลัง</span></button></div><div class="subbar-group">${state.builderSubmode==='edit'?`<button class="btn xs" data-act="rowMinus">−R</button><button class="btn xs" data-act="rowPlus">+R</button><button class="btn xs" data-act="colMinus">−C</button><button class="btn xs" data-act="colPlus">+C</button><span class="hint-text">${state.rows}×${state.cols}</span><button class="btn danger xs" data-act="builderClear">Clear</button>`:`<button class="btn amber sm" data-act="hint">💡 Hint</button><button class="btn sm" data-act="reset">↺</button>`}</div>`;
-    } else if (state.mode === 'react' && window.ChemReact) subbar.innerHTML = window.ChemReact.renderSubbarHTML();
-    else if (state.mode === 'quiz' && window.ChemQuiz) subbar.innerHTML = window.ChemQuiz.renderSubbarHTML();
+      subbar.innerHTML = `<div class="subbar-group"><button class="btn sm ${state.builderSubmode==='edit'?'active':''}" data-act="builderEdit">✏️ Edit <span class="th-lbl">แก้ไข</span></button><button class="btn sm ${state.builderSubmode==='play'?'active':''}" data-act="builderPlay">▶ Play <span class="th-lbl">เล่น</span></button><select id="builderPresetSel" class="ctrl-select">${buildCustomExamplesOptions()}</select><button class="btn emerald sm" data-act="openLib">📂 Saved <span class="th-lbl">คลัง</span></button></div><div class="subbar-group">${state.builderSubmode==='edit'?`<button class="btn xs" data-act="rowMinus">−R</button><button class="btn xs" data-act="rowPlus">+R</button><button class="btn xs" data-act="colMinus">−C</button><button class="btn xs" data-act="colPlus">+C</button><span class="hint-text">${state.rows}×${state.cols}</span><button class="btn danger xs" data-act="builderClear">Clear</button>`:`<button class="btn amber sm" data-act="hint">💡 Hint</button><button class="btn sm" data-act="reset">↺</button>`}${helpBtn}</div>`;
+    } else if (state.mode === 'react' && window.ChemReact) {
+      subbar.innerHTML = window.ChemReact.renderSubbarHTML() + `<div class="subbar-group">${helpBtn}</div>`;
+    } else if (state.mode === 'quiz' && window.ChemQuiz) {
+      subbar.innerHTML = window.ChemQuiz.renderSubbarHTML();
+    }
     applyHintGlowDOM();
   }
 
@@ -854,10 +1104,10 @@
       ${chipsHtml}`;
   }
 
-  /* --- POINTERS & EVENTS --- */
+  /* --- POINTERS & rAF-THROTTLED INTERACTION --- */
   function hitTestAtom(x, y) { const { nodeR } = getLayout(); let best=null, bd=nodeR+9; for (const n of state.nodes) { const d=Math.hypot(x-cellToXY(n.r,n.c).x,y-cellToXY(n.r,n.c).y); if (d<=bd) { bd=d; best=n; } } return best; }
   function hitTestCell(x, y) { const { step, ox, oy, nodeR } = getLayout(); const c=Math.round((x-ox)/step), r=Math.round((y-oy)/step); if (r<0||r>=state.rows||c<0||c>=state.cols||getNodeAtCell(r,c)) return null; return Math.hypot(x-cellToXY(r,c).x,y-cellToXY(r,c).y)<=Math.max(16,nodeR*0.88)?{r,c}:null; }
-  function hitTestBridge(x, y) { let bk=null, bd=12; for (const [k,e] of state.edges.entries()) { if (e.order<=0) continue; const na=getNode(e.a), nb=getNode(e.b); if (!na||!nb) continue; const d=ptSegDist(x,y,cellToXY(na.r,na.c).x,cellToXY(na.r,na.c).y,cellToXY(nb.r,nb.c).x,cellToXY(nb.r,nb.c).y); if (d<=bd) { bd=d; bk=k; } } return bk; }
+  function hitTestBridge(x, y) { let bk=null, bd=13; for (const [k,e] of state.edges.entries()) { if (e.order<=0) continue; const na=getNode(e.a), nb=getNode(e.b); if (!na||!nb) continue; const d=ptSegDist(x,y,cellToXY(na.r,na.c).x,cellToXY(na.r,na.c).y,cellToXY(nb.r,nb.c).x,cellToXY(nb.r,nb.c).y); if (d<=bd) { bd=d; bk=k; } } return bk; }
   function findSnap(fromNode, x, y) {
     const dir = hitTestAtom(x, y); if (dir && dir.id!==fromNode.id && getBridgeDir(fromNode,dir)) return dir.id;
     const p0 = cellToXY(fromNode.r,fromNode.c), dx=x-p0.x, dy=y-p0.y; if (Math.hypot(dx,dy)<18) return null;
@@ -866,7 +1116,10 @@
     return null;
   }
 
-  const boardPtrs = new Map(); let pinchStartDist = 0, pinchStartZoom = 1, panLastMid = null;
+  const boardPtrs = new Map();
+  let pinchStartDist = 0, pinchStartZoom = 1, panLastMid = null;
+  let dragRafId = 0, zoomRafId = 0;
+
   boardSvg.addEventListener('pointerdown', (ev) => {
     if (ev.button === 2) return;
     if (TH.pauseForInteraction) TH.pauseForInteraction(() => { if (!state.drag) triggerModeTutorialIfFirstTime('demo', 0); });
@@ -879,17 +1132,32 @@
     const atom = hitTestAtom(pt.x, pt.y);
     if (atom) { hideInlineInput(); closeAtomPopover(); state.drag = { fromId:atom.id, startX:pt.x, startY:pt.y, x:pt.x, y:pt.y, snapToId:null, moved:false }; return; }
     closeAtomPopover();
-    if (state.mode==='builder' && state.builderSubmode==='edit') { const bk = hitTestBridge(pt.x, pt.y); if (bk) { const e=state.edges.get(bk); pushUndo(); e.fixed=!e.fixed; showToast(e.fixed?'🔒 Bond locked':'🔓 Bond unlocked','success'); renderAll(); return; } }
+
+    // Tap bond: Lock/Unlock in Builder Edit, OR Cycle – / = / ≡ / ✕ in Play modes (mobile-friendly!)
+    const bk = hitTestBridge(pt.x, pt.y);
+    if (bk) {
+      const e = state.edges.get(bk);
+      if (state.mode === 'builder' && state.builderSubmode === 'edit') {
+        pushUndo(); e.fixed = !e.fixed; showToast(e.fixed ? '🔒 Bond locked' : '🔓 Bond unlocked', 'success'); renderAll(); return;
+      } else if (e) {
+        tryToggleBridge(e.a, e.b); renderAll(); return;
+      }
+    }
+
     const cell = hitTestCell(pt.x, pt.y);
     if (cell) {
       if (onInteriorEdge(cell.r, cell.c)) return showToast('Cannot place atom on a bond', 'danger');
-      if (state.mode === 'manualh') { pushUndo(); state.nodes.push({ id:state.nextNodeId++, r:cell.r, c:cell.c, el:'H', valence:1, charge:0, userPlaced:true }); renderAll(); }
-      else if (state.mode === 'builder' && state.builderSubmode === 'edit') {
+      if (state.mode === 'manualh') {
+        if (TH.markModeSeen) TH.markModeSeen('manualh');
+        pushUndo(); state.nodes.push({ id:state.nextNodeId++, r:cell.r, c:cell.c, el:'H', valence:1, charge:0, userPlaced:true }); renderAll();
+      } else if (state.mode === 'builder' && state.builderSubmode === 'edit') {
+        if (TH.markModeSeen) TH.markModeSeen('builder');
         if (state.stampEl === 'TYPE') openInlineInputAt(cell.r, cell.c);
         else { pushUndo(); const el = state.stampEl; state.nodes.push({ id:state.nextNodeId++, r:cell.r, c:cell.c, el, valence:ELEMENTS[el] || 4, charge:0 }); renderAll(); }
       }
     } else { hideInlineInput(); state.selectedAtomId = null; renderInspector(analyzeGraph()); renderSkeletal(analyzeGraph()); sync3DHighlight(); renderBoard(); }
   });
+
   window.addEventListener('pointermove', (ev) => {
     if (boardPtrs.has(ev.pointerId)) boardPtrs.set(ev.pointerId, { x:ev.clientX, y:ev.clientY });
     if (boardPtrs.size === 2 && panLastMid) {
@@ -898,13 +1166,19 @@
       state.panX = Math.max(-260, Math.min(260, state.panX - (mid.x - panLastMid.x) * sc));
       state.panY = Math.max(-200, Math.min(200, state.panY - (mid.y - panLastMid.y) * sc));
       panLastMid = mid; if (dist > 15 && pinchStartDist > 15) state.zoom = Math.max(0.55, Math.min(2.6, pinchStartZoom * (dist / pinchStartDist)));
-      applyZoomViewBox(); return;
+      if (!zoomRafId) zoomRafId = requestAnimationFrame(() => { zoomRafId = 0; applyZoomViewBox(); });
+      return;
     }
     if (!state.drag) return;
     const pt = clientToSvg(ev.clientX, ev.clientY); state.drag.x = pt.x; state.drag.y = pt.y;
     if (!state.drag.moved && Math.hypot(pt.x - state.drag.startX, pt.y - state.drag.startY) > 10) state.drag.moved = true;
-    if (state.drag.moved) { const src = getNode(state.drag.fromId); state.drag.snapToId = src ? findSnap(src, pt.x, pt.y) : null; renderBoard(); }
+    if (state.drag.moved) {
+      const src = getNode(state.drag.fromId);
+      state.drag.snapToId = src ? findSnap(src, pt.x, pt.y) : null;
+      if (!dragRafId) dragRafId = requestAnimationFrame(() => { dragRafId = 0; if (state.drag) renderBoard(); });
+    }
   });
+
   function endBoardPtr(ev) {
     boardPtrs.delete(ev.pointerId); if (boardPtrs.size < 2) panLastMid = null;
     if (!state.drag) return; const d = state.drag; state.drag = null;
@@ -931,7 +1205,18 @@
   document.querySelectorAll('.mode-tabs [data-mode]').forEach(btn => btn.addEventListener('click', () => { if (btn.dataset.mode !== state.mode) switchToMode(btn.dataset.mode); }));
   toggleThemeBtn.addEventListener('click', () => { const next = !document.body.classList.contains('paper-theme'); if (UI.triggerSmoothThemeShift) UI.triggerSmoothThemeShift(next, toggleThemeBtn, renderAll); else { document.body.classList.toggle('paper-theme', next); renderAll(); } });
   toggleLangBtn.addEventListener('click', () => { const next = !document.body.classList.contains('show-th'); document.body.classList.toggle('show-th', next); toggleLangBtn.classList.toggle('active', next); if (window.ChemStorage) window.ChemStorage.setPref('bilingualTH', next); });
-  installAppBtn.addEventListener('click', async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; installAppBtn.style.display = 'none'; });
+  if (installAppBtn) {
+    installAppBtn.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        installAppBtn.style.display = 'none';
+      } else if (isIOSDevice()) {
+        openIOSInstallGuide();
+      }
+    });
+  }
 
   $('openChemDexBtn').addEventListener('click', () => { TH.hide && TH.hide(); renderChemDex(); chemDexModal.classList.add('show'); });
   $('closeDexBtn').addEventListener('click', () => chemDexModal.classList.remove('show'));
@@ -972,8 +1257,8 @@
   ['reset3dBtn','mReset3dBtn'].forEach(id => $(id).addEventListener('click', () => window.Chem3D && window.Chem3D.resetCamera()));
   $('mZoomIn3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(1.18)); $('mZoomOut3dBtn').addEventListener('click', () => window.Chem3D && window.Chem3D.zoomBy(0.85));
   $('expand3dBtn').addEventListener('click', () => { TH.hide && TH.hide(); modal3d.classList.add('show'); setTimeout(() => syncViewerLayers(), 20); });
-  $('close3dModalBtn').addEventListener('click', () => modal3d.classList.remove('show'));
-  modal3d.addEventListener('click', (e) => { if (e.target === modal3d) modal3d.classList.remove('show'); });
+  $('close3dModalBtn').addEventListener('click', () => { modal3d.classList.remove('show'); sync3DPauseState(); });
+  modal3d.addEventListener('click', (e) => { if (e.target === modal3d) { modal3d.classList.remove('show'); sync3DPauseState(); } });
 
   undoBtn.addEventListener('click', doUndo); redoBtn.addEventListener('click', doRedo);
   $('zoomInBtn').addEventListener('click', () => { state.zoom = Math.min(2.6, +(state.zoom+0.2).toFixed(2)); applyZoomViewBox(); });
@@ -1036,7 +1321,8 @@
     const qm = ev.target.closest('[data-qmode]'); if (qm && window.ChemQuiz) { window.ChemQuiz.setGameMode(qm.dataset.qmode); renderSubbar(); scheduleHintGlow(); return; }
     const qb = ev.target.closest('[data-qact]'); if (qb && window.ChemQuiz) { if (qb.dataset.qact==='newQ') { window.ChemQuiz.start(); scheduleHintGlow(); } else if (qb.dataset.qact==='resetMastery') { window.ChemQuiz.resetMastery(); showToast('Mastery reset','success'); } return; }
     const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
-    if (a==='demoPrev') loadDemo(state.demoIndex-1); else if (a==='demoNext') loadDemo(state.demoIndex+1); else if (a==='demoPlay') startAutoPlayDemo(); else if (a==='demoComplete') autoCompleteDemo();
+    if (a==='modeHelp') openModeHelp(state.mode);
+    else if (a==='demoPrev') loadDemo(state.demoIndex-1); else if (a==='demoNext') loadDemo(state.demoIndex+1); else if (a==='demoPlay') startAutoPlayDemo(); else if (a==='demoComplete') autoCompleteDemo();
     else if (a==='newUnlimited') generateUnlimited(state.unlimitedSize);
     else if (a==='unlimitedComplete') { pushUndo(); clearHint(); stopHintGlow(); state.edges=new Map(); for (const [x,y,o] of state.unlimitedSolution) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); state.solvedBannerDismissed=false; renderAll(); }
     else if (a==='manualHComplete') { pushUndo(); clearHint(); stopHintGlow(); state.nodes=state.nodes.filter(n=>!n.userPlaced); state.edges=new Map(); for (const [x,y,o] of state.manualHHeavySol) state.edges.set(edgeKey(x,y),{a:Math.min(x,y),b:Math.max(x,y),order:o,fixed:false}); autoFillHydrogensOnBoard(); }
@@ -1058,18 +1344,55 @@
   });
   bannerActions.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-banner]'); if (!b) return; const a = b.dataset.banner;
-    if (a==='nextDemo') loadDemo(state.demoIndex+1); else if (a==='nextUnlimited') generateUnlimited(state.unlimitedSize); else if (a==='nextManualH') loadManualH(state.manualHIndex+1); else if (a==='backEditor') setBuilderSubmode('edit'); else if (a==='dismiss') { state.solvedBannerDismissed=true; hideBanner(); }
+    if (a==='nextDemo') loadDemo(state.demoIndex+1);
+    else if (a==='nextUnlimited') generateUnlimited(state.unlimitedSize);
+    else if (a==='nextManualH') nextManualHInTopic();
+    else if (a==='backEditor') setBuilderSubmode('edit');
+    else if (a==='dismiss') { state.solvedBannerDismissed=true; hideBanner(); }
   });
   window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      hideInlineInput(); closeAtomPopover(); cancelMoveMode();
+      document.querySelectorAll('.modal-backdrop.show').forEach((m) => m.classList.remove('show'));
+      sync3DPauseState();
+      return;
+    }
     if (ev.target && ['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName)) return;
     if (ev.key==='e'||ev.key==='E') { state.showElements=!state.showElements; renderAll(); }
     else if ((ev.metaKey||ev.ctrlKey) && ev.key.toLowerCase()==='z') { ev.preventDefault(); ev.shiftKey ? doRedo() : doUndo(); }
     else if ((ev.metaKey||ev.ctrlKey) && ev.key.toLowerCase()==='y') { ev.preventDefault(); doRedo(); }
   });
 
-  // Console debug helpers
+  /* --- CONSOLE HELPERS & CHEMISTRY ACCURACY AUDITOR --- */
   window.resetValenceTutorial = () => { TH.resetAllTutorials && TH.resetAllTutorials(); loadDemo(0); };
   window.resetDemoCheckmarks = () => { UI.clearDemoCheckmarks && UI.clearDemoCheckmarks(); renderAll(); };
+  window.runChemSelfTest = () => {
+    const list = Array.isArray(window.CUSTOM_COMPOUNDS) ? window.CUSTOM_COMPOUNDS : [];
+    if (!window.ChemBuilder || !R.analyzeLayout) return console.warn('Builder/Renderer not loaded.');
+    const issues = [];
+    for (const item of list) {
+      const lay = window.ChemBuilder.buildFromSpec(item.build);
+      if (!lay || !lay.nodes || !lay.nodes.length) { issues.push({ iupac:item.iupac, issue:'Failed to build' }); continue; }
+      const info = R.analyzeLayout(lay);
+      if (!info.connected || !info.allSatisfied) {
+        issues.push({ iupac:item.iupac, build:item.build, connected:info.connected, allSatisfied:info.allSatisfied });
+      }
+    }
+    console.log(`[Valence Self-Test] Checked ${list.length} compounds — ${list.length - issues.length} valid, ${issues.length} issues.`);
+    if (issues.length) console.table(issues);
+    return { total: list.length, passed: list.length - issues.length, issues };
+  };
+
+  window.ChemApp = {
+    switchToMode,
+    applyBuiltLayout,
+    renderAll,
+    showToast,
+    openModeHelp,
+    setOrganicVisible(vis) { state.organicVisible = !!vis; sync3DPauseState(); },
+    getState: () => ({ mode: state.mode, show3D: state.show3D, organicVisible: state.organicVisible }),
+    version: '5.3.0'
+  };
 
   // Init Modules
   if (TH.attachBoardContext) TH.attachBoardContext({ boardSvg, getNode, cellToXY, svgToStagePx });

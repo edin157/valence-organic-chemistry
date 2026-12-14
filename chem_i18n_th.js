@@ -1,12 +1,23 @@
 /**
- * chem_i18n_th.js v1.0 — Shared Thai Compound Name Dictionary & IUPAC Transliterator
+ * chem_i18n_th.js v1.1 — Shared Thai Compound Name Dictionary & IUPAC Transliterator
  * Used by Builder, Quiz Mode, and React Mode ("Type Any Compound").
- * Reads all entries from window.CUSTOM_COMPOUNDS (compounds.js + compounds_bluebook.js).
+ * Reads all entries from window.CUSTOM_COMPOUNDS (compounds.js + compounds_additional.js).
+ * Upgrades in v1.1:
+ *  - Fixes hyphen loss on locant-split Thai IUPAC names (e.g. โพรแพน-2-ออล → propan-2-ol, อีเทน-1,2-ไดออล → ethane-1,2-diol)
+ *  - Normalizes Thai numerals (๐–๙ → 0–9) & adds N-alkyl / tert-butyl / isopropyl rules
+ *  - Adds Thai dictionary coverage for Pre-Organic VSEPR, ARIO acids & new heterocycles
  */
 (function (global) {
   'use strict';
 
   const THAI_RE = /[\u0E00-\u0E7F]/;
+  const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
+
+  function normalizeThaiDigits(s) {
+    let out = String(s || '');
+    for (let i = 0; i < 10; i++) out = out.split(THAI_DIGITS[i]).join(String(i));
+    return out;
+  }
 
   const THAI_NAME_MAP = {
     // Alkanes, alkenes, alkynes & cycloalkanes
@@ -15,12 +26,14 @@
     'เฮกเซน':'hexane', 'เฮกแซน':'hexane', 'เฮปเทน':'heptane', 'ออกเทน':'octane',
     'โนเนน':'nonane', 'เดเคน':'decane', 'โดเดเคน':'dodecane', 'เฮกซะเดเคน':'hexadecane',
     'ไอโซบิวเทน':'2-methylpropane', 'นีโอเพนเทน':'2,2-dimethylpropane', 'ไอโซเพนเทน':'2-methylbutane',
-    'ไซโคลโพรเพน':'cyclopropane', 'ไซโคลบิวเทน':'cyclobutane',
-    'ไซโคลเพนเทน':'cyclopentane', 'ไซโคลเฮกเซน':'cyclohexane', 'ไซโคลเฮกซีน':'cyclohexene',
+    'ไซโคลโพรเพน':'cyclopropane', 'ไซโคลบิวเทน':'cyclobutane', 'ไซโคลบิวทีน':'cyclobutene',
+    'ไซโคลเพนเทน':'cyclopentane', 'ไซโคลเพนทีน':'cyclopentene',
+    'ไซโคลเฮกเซน':'cyclohexane', 'ไซโคลเฮกซีน':'cyclohexene',
+    'ไซโคลเฮปเทน':'cycloheptane', 'ไซโคลออกเทน':'cyclooctane',
     'ไซโคลเฮกซานอล':'cyclohexanol',
     'อีทีน':'ethene', 'เอทิลีน':'ethene', 'โพรพีน':'propene', 'โพรพิลีน':'propene',
     'บิวทีน':'but-1-ene', 'บิวทิลีน':'but-1-ene', 'เพนทีน':'pent-1-ene', 'เฮกซีน':'hex-1-ene',
-    'อีไทน์':'acetylene', 'อะเซทิลีน':'acetylene', 'แอซีทิลีน':'acetylene', 'อะเซติลีน':'acetylene',
+    'อีไทน์':'ethyne', 'อะเซทิลีน':'ethyne', 'แอซีทิลีน':'ethyne', 'อะเซติลีน':'ethyne',
     'โพรไพน์':'propyne', 'บิวไทน์':'but-1-yne', 'โบรโมอีไทน์':'bromoethyne',
 
     // Alcohols, thiols, peroxides & ethers
@@ -54,7 +67,8 @@
     'กรดเบนโซอิก':'benzoic acid', 'กรดซาลิไซลิก':'salicylic acid', 'กรดทาลิก':'phthalic acid',
     'กรดเทเรฟทาลิก':'terephthalic acid', 'กรดแลกติก':'lactic acid',
     'กรดมาเลอิก':'maleic acid', 'กรดมาลีอิก':'maleic acid', 'กรดฟูมาริก':'fumaric acid',
-    'กรดเบนซีนซัลโฟนิก':'benzenesulfonic acid', 'กรดไดฟลูออโรแอซีติก':'difluoroacetic acid',
+    'กรดเบนซีนซัลโฟนิก':'benzenesulfonic acid',
+    'กรดไดฟลูออโรแอซีติก':'difluoroacetic acid', 'กรดไตรฟลูออโรแอซีติก':'2,2,2-trifluoroethanoic acid',
     'แอซีทิลคลอไรด์':'acetyl chloride', 'อะซิทิลคลอไรด์':'acetyl chloride',
     'แอซีติกแอนไฮไดรด์':'acetic anhydride', 'อะซิติกแอนไฮไดรด์':'acetic anhydride',
     'เมทิลฟอร์เมต':'methyl methanoate', 'เมทิลแอซีเตต':'methyl acetate', 'เมทิลอะซิเตต':'methyl acetate',
@@ -75,24 +89,31 @@
     'โบรโมเบนซีน':'bromobenzene', 'คลอโรเบนซีน':'chlorobenzene', 'ไนโตรเบนซีน':'nitrobenzene',
     'แนฟทาลีน':'naphthalene', 'ลูกเหม็น':'naphthalene', 'ไบฟีนิล':'1,1\'-biphenyl',
     'เตตระลิน':'1,2,3,4-tetrahydronaphthalene', 'เดคาลิน':'decahydronaphthalene',
-    'นอร์บอร์เนน':'bicyclo[2.2.1]heptane',
+    'นอร์บอร์แนน':'bicyclo[2.2.1]heptane', 'นอร์บอร์เนน':'bicyclo[2.2.1]heptane',
     'ออกซิเรน':'oxirane', 'เอทิลีนออกไซด์':'oxirane',
-    'ไพริดีน':'pyridine', 'ไพราซีน':'pyrazine', 'พิเพอริดีน':'piperidine', 'ไพแรน':'2H-pyran',
+    'ออกโซเลน':'oxolane', 'เตตระไฮโดรฟิวแรน':'oxolane', 'ไดออกเซน':'1,4-dioxane', 'มอร์โฟลีน':'morpholine',
+    'ไพริดีน':'pyridine', 'ไพราซีน':'pyrazine', 'ไพริมิดีน':'pyrimidine', 'ไพริดาซีน':'pyridazine',
+    'พิเพอริดีน':'piperidine', 'ไพแรน':'2H-pyran', 'ไพโรลิดีน':'pyrrolidine',
     'ไพร์โรล':'1H-pyrrole', 'ฟิวแรน':'furan', 'ไทโอฟีน':'thiophene',
+    'อิมิดาโซล':'1H-imidazole', 'ออกซาโซล':'1,3-oxazole', 'ไทอะโซล':'1,3-thiazole',
     'อินโดล':'1H-indole', 'ควิโนลีน':'quinoline',
 
     // Haloalkanes, polymers & everyday items
     'คลอโรมีเทน':'chloromethane', 'เมทิลคลอไรด์':'chloromethane', 'ไอโอโดมีเทน':'iodomethane',
     'ไดคลอโรมีเทน':'dichloromethane', 'คลอโรฟอร์ม':'trichloromethane', 'ไตรคลอโรมีเทน':'trichloromethane',
+    'คาร์บอนเตตระคลอไรด์':'tetrachloromethane', 'เตตระคลอโรมีเทน':'tetrachloromethane',
     'โบรโมอีเทน':'bromoethane', 'คลอโรอีเทน':'chloroethane', 'ไวนิลคลอไรด์':'chloroethene',
     'พอลิเอทิลีน':'ethene', 'พอลิโพรพิลีน':'propene', 'พอลิสไตรีน':'ethenylbenzene',
     'พีวีซี':'chloroethene', 'เทฟลอน':'tetrafluoroethene',
     'แอสไพริน':'aspirin', 'พาราเซตามอล':'paracetamol', 'วานิลลิน':'vanillin',
 
-    // Blue Book heterane hydrides, inorganics & ions
+    // Blue Book heterane hydrides, Pre-Organic VSEPR inorganics & ions
     'น้ำ':'water', 'ออกซิเดน':'water', 'ไฮโดรเจนเปอร์ออกไซด์':'hydrogen peroxide',
     'คาร์บอนไดออกไซด์':'carbon dioxide', 'น้ำแข็งแห้ง':'carbon dioxide',
     'คาร์บอนมอนอกไซด์':'carbon monoxide', 'กรดคาร์บอนิก':'carbonic acid',
+    'ซัลเฟอร์ไดออกไซด์':'sulfur dioxide', 'ซัลเฟอร์ไตรออกไซด์':'sulfur trioxide',
+    'โบรอนไตรฟลูออไรด์':'boron trifluoride', 'เบริลเลียมคลอไรด์':'beryllium chloride',
+    'ฟอสฟอรัสไตรคลอไรด์':'phosphorus trichloride',
     'แก๊สออกซิเจน':'dioxygen', 'ออกซิเจน':'dioxygen', 'โอโซน':'ozone',
     'แก๊สไฮโดรเจน':'hydrogen gas', 'แก๊สไนโตรเจน':'nitrogen gas',
     'แอมโมเนีย':'ammonia', 'อะเซน':'ammonia', 'ไฮดราซีน':'hydrazine', 'ไดอะซีน':'diazene',
@@ -105,7 +126,8 @@
     'กรดซัลฟิวริก':'sulfuric acid', 'กรดกำมะถัน':'sulfuric acid', 'กรดฟอสฟอริก':'phosphoric acid',
     'แอมโมเนียมไอออน':'ammonium ion', 'ไฮโดรเนียมไอออน':'hydronium ion',
     'ไฮดรอกไซด์ไอออน':'hydroxide ion', 'โซเดียมไฮดรอกไซด์':'hydroxide ion',
-    'ไซยาไนด์ไอออน':'cyanide ion', 'ไนเตรตไอออน':'nitrate ion',
+    'โบโรไฮไดรด์ไอออน':'borohydride', 'คาร์โบแคตไอออน':'carbocation', 'คาร์บแอนไอออน':'carbanion',
+    'ไซยาไนด์ไอออน':'cyanide ion', 'ไนไตรต์ไอออน':'nitrite ion', 'ไนเตรตไอออน':'nitrate ion',
     'คาร์บอเนตไอออน':'carbonate ion', 'ไบคาร์บอเนตไอออน':'bicarbonate ion',
     'แอซีเตตไอออน':'acetate ion', 'ซัลเฟตไอออน':'sulfate ion', 'ฟอสเฟตไอออน':'phosphate ion',
     'ไพริดิเนียมไอออน':'pyridin-1-ium', 'อีทานามิเนียมไอออน':'ethanaminium'
@@ -116,12 +138,12 @@
   }
 
   function normThaiKey(s) {
-    return String(s || '')
+    return normalizeThaiDigits(s)
       .trim()
       .toLowerCase()
       .replace(/^สาร\s*/, '')
       .replace(/\s+/g, '')
-      .replace(/[–—]/g, '-');
+      .replace(/[–—−]/g, '-');
   }
 
   function thaiAliases(thStr) {
@@ -156,8 +178,22 @@
     return cachedIndex;
   }
 
+  function findEnglishInLibrary(enName) {
+    const list = Array.isArray(global.CUSTOM_COMPOUNDS) ? global.CUSTOM_COMPOUNDS : [];
+    const low = String(enName || '').trim().toLowerCase();
+    if (!low) return null;
+    return list.find((it) =>
+      (it.iupac || '').toLowerCase() === low ||
+      (it.display || '').toLowerCase() === low ||
+      (Array.isArray(it.aliases) && it.aliases.some((a) => String(a).toLowerCase() === low))
+    ) || null;
+  }
+
   function transliterateThaiIUPAC(raw) {
-    let s = String(raw || '').trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+    let s = normalizeThaiDigits(raw)
+      .trim()
+      .replace(/[–—−]/g, '-')
+      .replace(/\s+/g, ' ');
     let isAcid = false;
     if (/^กรด\s*/.test(s)) {
       isAcid = true;
@@ -165,8 +201,10 @@
     }
 
     const rules = [
-      // Stereochemistry & prefixes
+      // Stereochemistry, N-locants & branched prefixes
       [/ซิส-/g, 'cis-'], [/ทรานส์-/g, 'trans-'], [/ออร์โท-/g, 'o-'], [/เมตา-/g, 'm-'], [/พารา-/g, 'p-'],
+      [/เอ็น,เอ็น-/g, 'N,N-'], [/เอ็น-/g, 'N-'],
+      [/เติร์ต-?บิวทิล/g, 'tert-butyl'], [/ไอโซโพรพิล/g, 'isopropyl'],
       [/ไซโคล/g, 'cyclo'], [/ไบไซโคล/g, 'bicyclo'], [/ไอโซ/g, 'iso'], [/นีโอ/g, 'neo'],
       [/เตตระ/g, 'tetra'], [/เพนตะ/g, 'penta'], [/เฮกซะ/g, 'hexa'], [/ไตร/g, 'tri'], [/ได/g, 'di'],
       // Substituents
@@ -178,7 +216,9 @@
       [/เมทิล/g, 'methyl'], [/เมตทิล/g, 'methyl'], [/เอทิล/g, 'ethyl'],
       [/โพรพิล/g, 'propyl'], [/บิวทิล/g, 'butyl'], [/เพนทิล/g, 'pentyl'], [/เฮกซิล/g, 'hexyl'],
       // Parent rings & functional stems
-      [/เบนโซอิก/g, 'benzoic'], [/เบนซีน/g, 'benzene'], [/โทลูอีน/g, 'toluene'], [/ฟีนอล/g, 'phenol'],
+      [/เบนโซอิก/g, 'benzoic'], [/เบนซาลดีไฮด์/g, 'benzaldehyde'], [/เบนโซไนไตรล์/g, 'benzonitrile'],
+      [/เบนซีน/g, 'benzene'], [/โทลูอีน/g, 'toluene'], [/ฟีนอล/g, 'phenol'], [/แอนิลีน|อะนิลีน/g, 'aniline'],
+      [/แอนิโซล/g, 'anisole'], [/สไตรีน/g, 'styrene'],
       [/ไพริดีน/g, 'pyridine'], [/ไพร์โรล/g, 'pyrrole'], [/ฟิวแรน/g, 'furan'], [/ไทโอฟีน/g, 'thiophene'],
       [/เมทาโนอิก/g, 'methanoic'], [/เอทาโนอิก/g, 'ethanoic'], [/โพรพาโนอิก/g, 'propanoic'],
       [/บิวทาโนอิก/g, 'butanoic'], [/เพนทาโนอิก/g, 'pentanoic'], [/เฮกซาโนอิก/g, 'hexanoic'],
@@ -191,6 +231,8 @@
       [/โพรพาโนน/g, 'propanone'], [/บิวทาโนน/g, 'butanone'], [/เพนทาโนน/g, 'pentanone'], [/เฮกซาโนน/g, 'hexanone'],
       [/เมทานามีน/g, 'methanamine'], [/เอทานามีน/g, 'ethanamine'], [/โพรพานามีน/g, 'propanamine'], [/บิวทานามีน/g, 'butanamine'],
       [/เมทานาไมด์/g, 'methanamide'], [/เอทานาไมด์/g, 'ethanamide'], [/โพรพานาไมด์/g, 'propanamide'], [/บิวทานาไมด์/g, 'butanamide'],
+      // Diene/diyne -a stems (e.g. บิวทา-1,3-ไดอีน → buta-1,3-diene)
+      [/โพรพา(?=-)/g, 'propa'], [/บิวทา(?=-)/g, 'buta'], [/เพนทา(?=-)/g, 'penta'], [/เฮกซา(?=-)/g, 'hexa'],
       // Locant-split hydrocarbon stems
       [/มีเทน|เมเทน|เมแทน/g, 'methane'], [/อีเทน|เอเทน|เอแทน/g, 'ethane'],
       [/โพรเพน|โพรแพน/g, 'propane'], [/บิวเทน|บิวแทน/g, 'butane'],
@@ -203,18 +245,20 @@
       [/เพนไทน์/g, 'pentyne'], [/เฮกไซน์/g, 'hexyne'],
       [/เมท|มีท/g, 'meth'], [/เอท|อีท/g, 'eth'], [/โพรพ/g, 'prop'], [/บิวท/g, 'but'],
       [/เพนท/g, 'pent'], [/เฮกซ/g, 'hex'], [/เฮปท/g, 'hept'], [/ออกท/g, 'oct'], [/โนน/g, 'non'], [/เดค/g, 'dec'],
-      // Suffixes
-      [/-?ไดออล/g, 'diol'], [/-?ไตรออล/g, 'triol'], [/-?ออล/g, 'ol'],
-      [/-?ไทออล/g, 'thiol'], [/-?อาล/g, 'al'], [/-?โอน/g, 'one'], [/-?โออิก/g, 'oic'],
-      [/-?ไนไตรล์/g, 'nitrile'], [/-?คลอไรด์/g, ' chloride'], [/-?แอนไฮไดรด์/g, ' anhydride'],
-      [/-?เอมีน|อะมีน/g, 'amine'], [/-?เอไมด์|อะไมด์/g, 'amide'],
-      [/-?อีเทอร์/g, ' ether'], [/-?แอลกอฮอล์/g, ' alcohol'],
-      [/-?ไดอีน/g, 'diene'], [/-?อีน/g, 'ene'], [/-?ไอน์/g, 'yne'], [/-?เอน/g, 'ane']
+      // Suffixes (preserve leading hyphen before locant-separated suffixes!)
+      [/ไดออล/g, 'diol'], [/ไตรออล/g, 'triol'], [/ไทออล/g, 'thiol'], [/ออล/g, 'ol'],
+      [/อาล/g, 'al'], [/โอน/g, 'one'], [/โออิก/g, 'oic'],
+      [/ไนไตรล์/g, 'nitrile'], [/คลอไรด์/g, ' chloride'], [/แอนไฮไดรด์/g, ' anhydride'],
+      [/เอมีน|อะมีน/g, 'amine'], [/เอไมด์|อะไมด์/g, 'amide'],
+      [/อีเทอร์/g, ' ether'], [/แอลกอฮอล์/g, ' alcohol'],
+      [/ไดอีน/g, 'diene'], [/อีน/g, 'ene'], [/ไอน์/g, 'yne'], [/เอน/g, 'ane']
     ];
 
     for (const [re, rep] of rules) s = s.replace(re, rep);
     s = s
-      .replace(/ane-(\d+)-(ol|one|amine|amide)/g, 'an-$1-$2')
+      // Elide terminal 'e' before vowel-initial locant suffixes (propan-2-ol, prop-2-en-1-ol)
+      .replace(/(an|en|yn)e-(\d+(?:,\d+)*)-(ol|one|amine|amide|al|oic)\b/g, '$1-$2-$3')
+      .replace(/--+/g, '-')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -235,12 +279,7 @@
 
     if (THAI_NAME_MAP[key]) {
       const en = THAI_NAME_MAP[key];
-      const list = Array.isArray(global.CUSTOM_COMPOUNDS) ? global.CUSTOM_COMPOUNDS : [];
-      const found = list.find((it) =>
-        (it.iupac || '').toLowerCase() === en.toLowerCase() ||
-        (it.display || '').toLowerCase() === en.toLowerCase() ||
-        (Array.isArray(it.aliases) && it.aliases.some((a) => a.toLowerCase() === en.toLowerCase()))
-      );
+      const found = findEnglishInLibrary(en);
       return {
         iupac: found ? found.iupac : en,
         display: found ? (found.display || found.iupac) : en,
@@ -252,7 +291,14 @@
 
     const trans = transliterateThaiIUPAC(trimmed);
     if (trans && !THAI_RE.test(trans)) {
-      return { iupac: trans, display: trans, build: null, item: null, original: trimmed };
+      const found = findEnglishInLibrary(trans);
+      return {
+        iupac: found ? found.iupac : trans,
+        display: found ? (found.display || found.iupac) : trans,
+        build: found ? found.build : null,
+        item: found || null,
+        original: trimmed
+      };
     }
     return null;
   }
@@ -264,6 +310,6 @@
     resolveThaiCompoundName,
     transliterateThaiIUPAC,
     invalidateIndex() { cachedIndex = null; cachedCount = -1; },
-    version: '1.0.0'
+    version: '1.1.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
