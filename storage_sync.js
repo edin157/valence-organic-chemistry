@@ -1,5 +1,5 @@
 /**
- * storage_sync.js v1.3.1 — Local-First Storage, Multi-Account Manager, XP & Maintenance-Safe Cloud Sync
+ * storage_sync.js v1.4.0 — Local-First Storage, Multi-Account Manager, XP & Maintenance-Safe Cloud Sync
  * Resilient to Offline Mode & Supabase Maintenance:
  *  - Supports Supabase sb_publishable_... keys (sends apikey without invalid Bearer JWT header)
  *  - 4.5s AbortController timeout so maintenance/outages never freeze sign-in or gameplay
@@ -20,9 +20,15 @@
   const PENDING_KEY = 'vh_pending_cloud_sync_v1';
   const memStore = new Map();
 
-  function safeGet(key) { try { return localStorage.getItem(key); } catch (_) { return memStore.get(key) || null; } }
-  function safeSet(key, val) { try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); } }
-  function safeDel(key) { try { localStorage.removeItem(key); } catch (_) { memStore.delete(key); } }
+  function safeGet(key) {
+    try { return localStorage.getItem(key); } catch (_) { return memStore.get(key) || null; }
+  }
+  function safeSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); }
+  }
+  function safeDel(key) {
+    try { localStorage.removeItem(key); } catch (_) { memStore.delete(key); }
+  }
 
   const DEFAULT_DATA = () => ({
     savedMolecules: [],
@@ -54,7 +60,10 @@
 
   function simpleHash(str) {
     let h = 2166136261;
-    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
     return (h >>> 0).toString(16);
   }
 
@@ -66,7 +75,7 @@
   // Works with both new sb_publishable_... keys and legacy eyJ... JWT anon keys
   function buildApiHeaders(extra = {}) {
     const h = { apikey: CLOUD_CONFIG.supabaseAnonKey, ...extra };
-    if (CLOUD_CONFIG.supabaseAnonKey.startsWith('eyJ')) {
+    if (String(CLOUD_CONFIG.supabaseAnonKey || '').startsWith('eyJ')) {
       h.Authorization = `Bearer ${CLOUD_CONFIG.supabaseAnonKey}`;
     }
     return h;
@@ -82,10 +91,24 @@
     }
   }
 
+  function computeDerivedXp(d) {
+    const src = d || DEFAULT_DATA();
+    const solves = src.solves || {};
+    return Math.max(
+      Number(src.xp) || 0,
+      ((src.discoveries || []).length * 10) +
+      ((src.completedChallenges || []).length * 25) +
+      ((src.completedDemos || []).length * 15) +
+      ((Number(solves.unlimited) || 0) * 15) +
+      ((Number(solves.manualh) || 0) * 15) +
+      (Object.keys(src.mastery || {}).length * 20)
+    );
+  }
+
   function normalizeData(raw) {
     const base = DEFAULT_DATA();
     if (!raw || typeof raw !== 'object') return base;
-    return {
+    const norm = {
       savedMolecules: Array.isArray(raw.savedMolecules) ? raw.savedMolecules : [],
       mastery: raw.mastery && typeof raw.mastery === 'object' ? raw.mastery : {},
       discoveries: Array.isArray(raw.discoveries) ? raw.discoveries : [],
@@ -96,6 +119,8 @@
       prefs: Object.assign(base.prefs, raw.prefs || {}),
       updatedAt: Number(raw.updatedAt) || Date.now()
     };
+    norm.xp = computeDerivedXp(norm);
+    return norm;
   }
 
   function mergeProgress(a, b) {
@@ -103,25 +128,39 @@
     out.discoveries = [...new Set([...out.discoveries, ...inc.discoveries])];
     out.completedChallenges = [...new Set([...out.completedChallenges, ...inc.completedChallenges])];
     out.completedDemos = [...new Set([...out.completedDemos, ...inc.completedDemos])];
-    for (const k of Object.keys(out.solves)) out.solves[k] = Math.max(out.solves[k] || 0, inc.solves[k] || 0);
-    out.xp = Math.max(out.xp, inc.xp);
-    for (const [k, v] of Object.entries(inc.mastery)) {
-      if (!out.mastery[k] || (v.box || 1) > (out.mastery[k].box || 1)) out.mastery[k] = v;
+    for (const k of Object.keys(out.solves)) {
+      out.solves[k] = Math.max(Number(out.solves[k]) || 0, Number(inc.solves[k]) || 0);
     }
-    const seenIds = new Set(out.savedMolecules.map(m => m.id));
-    for (const m of inc.savedMolecules) if (!seenIds.has(m.id)) out.savedMolecules.push(m);
+    for (const [k, v] of Object.entries(inc.mastery)) {
+      if (!out.mastery[k] || (Number(v.box) || 1) > (Number(out.mastery[k].box) || 1)) out.mastery[k] = v;
+    }
+    const seenIds = new Set(out.savedMolecules.map((m) => m.id));
+    for (const m of inc.savedMolecules) {
+      if (!seenIds.has(m.id)) { out.savedMolecules.push(m); seenIds.add(m.id); }
+    }
     out.savedMolecules = out.savedMolecules.slice(0, 100);
+    out.xp = computeDerivedXp(out);
     out.updatedAt = Math.max(out.updatedAt, inc.updatedAt, Date.now());
     return out;
   }
 
-  function emit() { for (const fn of listeners) { try { fn(getStatus()); } catch (_) {} } }
+  function emit() {
+    for (const fn of listeners) {
+      try { fn(getStatus()); } catch (_) {}
+    }
+  }
 
   function persistLocal() {
+    data.xp = computeDerivedXp(data);
     data.updatedAt = Date.now();
     if (session.mode === 'account' && session.username) {
       const accs = readJSON(ACCOUNTS_KEY, {});
-      accs[session.username.toLowerCase()] = { username: session.username, email: session.email || '', pinHash: session.pinHash, data };
+      accs[session.username.toLowerCase()] = {
+        username: session.username,
+        email: session.email || '',
+        pinHash: session.pinHash,
+        data
+      };
       writeJSON(ACCOUNTS_KEY, accs);
       writeJSON(SESSION_KEY, session);
     } else {
@@ -145,13 +184,14 @@
       return false;
     }
 
-    cloudStatus = 'Syncing…'; emit();
+    cloudStatus = 'Syncing…';
+    emit();
     try {
-      const res = await fetchWithTimeout(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_profiles`, {
+      const res = await fetchWithTimeout(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_profiles?on_conflict=username`, {
         method: 'POST',
         headers: buildApiHeaders({
           'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates'
+          Prefer: 'resolution=merge-duplicates,return=minimal'
         }),
         body: JSON.stringify({
           username: session.username.toLowerCase(),
@@ -201,8 +241,8 @@
       const res = await fetchWithTimeout(url, { headers: buildApiHeaders() }, 4500);
       if (res.status >= 500) { cloudCooldownUntil = Date.now() + 120000; return { unavailable: true }; }
       if (!res.ok) return null;
-      const rows = await res.json();
-      if (!rows || !rows.length) return null;
+      const rows = await res.json().catch(() => null);
+      if (!Array.isArray(rows) || !rows.length) return null;
       if (rows[0].pin_hash !== pinHash) return { authError: true };
       return { payload: normalizeData(rows[0].payload) };
     } catch (_) {
@@ -258,7 +298,8 @@
         session = { mode: 'account', username, email: accs[key]?.email || '', pinHash };
         data = mergeProgress(cloudRes.payload, accs[key] ? accs[key].data : {});
         cloudStatus = 'Cloud Synced ✓';
-        persistLocal(); emit();
+        persistLocal();
+        emit();
         return { ok: true, msg: `Signed in as ${username} (Cloud synced)!` };
       }
     }
@@ -275,8 +316,10 @@
 
     session = { mode: 'account', username: accs[key].username, email: accs[key].email || '', pinHash };
     data = normalizeData(accs[key].data);
-    cloudStatus = cloudDown ? 'Saved Locally (Cloud Maintenance)' : (hasCloud() ? 'Cloud Ready' : 'Device Account (Sync Code Ready)');
-    persistLocal(); emit();
+    cloudStatus = cloudDown ? 'Saved Locally (Cloud Maintenance)' : (hasCloud() ? 'Cloud Sync Ready' : 'Device Account (Sync Code Ready)');
+    persistLocal();
+    if (!cloudDown && hasCloud()) scheduleCloudPush();
+    emit();
     return {
       ok: true,
       msg: cloudDown
@@ -287,9 +330,9 @@
 
   function listLocalAccounts() {
     const accs = readJSON(ACCOUNTS_KEY, {});
-    return Object.values(accs).map(a => ({
+    return Object.values(accs).map((a) => ({
       username: a.username,
-      xp: Number(a.data?.xp) || 0,
+      xp: computeDerivedXp(a.data),
       discoveries: Array.isArray(a.data?.discoveries) ? a.data.discoveries.length : 0
     }));
   }
@@ -304,16 +347,20 @@
   }
 
   function exportSyncCode() {
+    data.xp = computeDerivedXp(data);
     const payload = { v: 5, user: session.username, email: session.email || '', pinHash: session.pinHash || '', data };
     try {
       const bytes = new TextEncoder().encode(JSON.stringify(payload));
-      let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
+      let bin = '';
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
       return 'VOC-' + btoa(bin);
-    } catch (_) { return JSON.stringify(payload); }
+    } catch (_) {
+      return JSON.stringify(payload);
+    }
   }
 
   function importSyncCode(codeRaw) {
-    const raw = String(codeRaw || '').trim();
+    const raw = String(codeRaw || '').trim().replace(/\s+/g, '');
     if (!raw) return { ok: false, msg: 'Paste a VOC-... or VH4-... Sync Code first.' };
     try {
       let jsonStr = raw;
@@ -330,28 +377,26 @@
       }
       data = mergeProgress(data, parsed.data);
       cloudStatus = 'Synced via Code ✓';
-      persistLocal(); scheduleCloudPush(); emit();
+      persistLocal();
+      scheduleCloudPush();
+      emit();
       return { ok: true, msg: `Imported & merged progress for ${session.username}!` };
-    } catch (_) { return { ok: false, msg: 'Could not decode Sync Code — check that you copied the full code.' }; }
+    } catch (_) {
+      return { ok: false, msg: 'Could not decode Sync Code — check that you copied the full code.' };
+    }
   }
 
   function savePatch(mutatorFn) {
     mutatorFn(data);
+    data.xp = computeDerivedXp(data);
     persistLocal();
     scheduleCloudPush();
     emit();
   }
 
   function getProgressSummary() {
-    const computedXp = Math.max(
-      data.xp || 0,
-      (data.discoveries.length * 10) +
-      (data.completedChallenges.length * 25) +
-      (data.completedDemos.length * 15) +
-      ((data.solves.unlimited || 0) * 15) +
-      ((data.solves.manualh || 0) * 15) +
-      (Object.keys(data.mastery).length * 20)
-    );
+    const computedXp = computeDerivedXp(data);
+    data.xp = computedXp;
     let rank = RANKS[0], next = RANKS[1] || null;
     for (let i = 0; i < RANKS.length; i++) {
       if (computedXp >= RANKS[i].min) { rank = RANKS[i]; next = RANKS[i + 1] || null; }
@@ -383,8 +428,9 @@
   }
 
   function retryPendingSyncIfNeeded() {
-    if (hasCloud() && session.mode === 'account' && isOnline() && safeGet(PENDING_KEY) === '1') {
-      pushToCloud(true);
+    if (hasCloud() && session.mode === 'account' && isOnline()) {
+      if (safeGet(PENDING_KEY) === '1') pushToCloud(true);
+      else if (cloudStatus === 'Offline (Saved Locally)') { cloudStatus = 'Cloud Sync Ready'; emit(); }
     }
   }
 
@@ -433,20 +479,28 @@
     importSyncCode,
     pushToCloud,
     getSavedMolecules: () => data.savedMolecules,
-    setSavedMolecules: (list) => savePatch(d => { d.savedMolecules = list.slice(0, 100); }),
+    setSavedMolecules: (list) => savePatch((d) => { d.savedMolecules = list.slice(0, 100); }),
     getMastery: () => data.mastery,
-    setMastery: (m) => savePatch(d => { d.mastery = m; }),
-    recordDiscovery: (key) => { const k = String(key || '').trim().toLowerCase(); if (k && !data.discoveries.includes(k)) savePatch(d => { d.discoveries.push(k); d.xp = (d.xp || 0) + 10; }); },
+    setMastery: (m) => savePatch((d) => { d.mastery = m; }),
+    recordDiscovery: (key) => {
+      const k = String(key || '').trim().toLowerCase();
+      if (k && !data.discoveries.includes(k)) {
+        savePatch((d) => { d.discoveries.push(k); d.xp = (Number(d.xp) || 0) + 10; });
+      }
+    },
     getDiscoveries: () => data.discoveries,
-    recordChallengeDone: (id) => { if (!id || data.completedChallenges.includes(id)) return; savePatch(d => { d.completedChallenges.push(id); d.xp = (d.xp || 0) + 25; }); },
+    recordChallengeDone: (id) => {
+      if (!id || data.completedChallenges.includes(id)) return;
+      savePatch((d) => { d.completedChallenges.push(id); d.xp = (Number(d.xp) || 0) + 25; });
+    },
     getCompletedChallenges: () => data.completedChallenges,
-    recordSolve: (mode, demoIdx = null) => savePatch(d => {
-      if (d.solves[mode] !== undefined) d.solves[mode] += 1;
+    recordSolve: (mode, demoIdx = null) => savePatch((d) => {
+      if (d.solves[mode] !== undefined) d.solves[mode] = (Number(d.solves[mode]) || 0) + 1;
       if (mode === 'demo' && demoIdx !== null && !d.completedDemos.includes(demoIdx)) d.completedDemos.push(demoIdx);
-      d.xp = (d.xp || 0) + 15;
+      d.xp = (Number(d.xp) || 0) + 15;
     }),
     getPrefs: () => data.prefs,
-    setPref: (k, v) => savePatch(d => { d.prefs[k] = v; }),
-    version: '1.3.1'
+    setPref: (k, v) => savePatch((d) => { d.prefs[k] = v; }),
+    version: '1.4.0'
   };
-})(typeof window !== 'undefined' ? window : globalThis);s
+})(typeof window !== 'undefined' ? window : globalThis);

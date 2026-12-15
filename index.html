@@ -343,20 +343,29 @@
     <section id="reactScreen" class="react-screen">
       <div id="alchChallengeBar" class="alch-challenge-bar">
         <span id="alchChallengeText" style="font-size:12.5px;font-weight:700;">—</span>
-        <button type="button" id="alchChallengeSkip" class="btn xs amber">Next Challenge →</button>
+        <div style="display:flex;gap:5px;flex-shrink:0;">
+          <button type="button" id="alchNextChallBtn" class="btn xs amber">Next Challenge →</button>
+          <button type="button" id="alchCloseChallBtn" class="btn xs">✕</button>
+        </div>
       </div>
       <div class="alch-layout">
         <div class="alch-main">
           <div class="alch-bench-card">
             <div class="card-header">
               <span class="card-title">⚗️ Reaction Bench <span class="th-lbl">โต๊ะผสมสาร</span></span>
-              <button type="button" id="alchClearBtn" class="btn xs">Clear Bench</button>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" id="alchCondHeat" class="btn xs">🔥 Heat (Δ)</button>
+                <button type="button" id="alchCondAcid" class="btn xs">🧪 Acid (H⁺)</button>
+                <button type="button" id="alchCondCat" class="btn xs">⚙️ Catalyst</button>
+                <button type="button" id="alchLabStrictBtn" class="btn xs">🔓 Free Mix</button>
+                <button type="button" id="alchClearBenchBtn" class="btn xs">Clear Bench</button>
+              </div>
             </div>
             <div class="alch-custom-bar">
-              <input type="text" id="alchCustomInp" class="formula-input" placeholder="Type ANY compound (e.g. Propene, CH3COOH, Ethanol)…" />
+              <input type="text" id="alchCustomInput" class="formula-input" placeholder="Type ANY compound (e.g. Propene, CH3COOH, ไพริดีน)…" />
               <div class="alch-custom-btns">
-                <button type="button" id="alchCustomToA" class="btn xs primary">→ Slot A</button>
-                <button type="button" id="alchCustomToB" class="btn xs purple">→ Slot B</button>
+                <button type="button" id="alchSetABtn" class="btn xs primary">→ Slot A</button>
+                <button type="button" id="alchSetBBtn" class="btn xs purple">→ Slot B</button>
               </div>
             </div>
             <div class="alch-drop-zone">
@@ -365,10 +374,13 @@
               <div id="alchSlotB" class="alch-slot"><span class="hint-text">Slot B (Tap or Drag)</span></div>
               <button type="button" id="alchMixBtn" class="btn primary alch-mix-btn">⚡ Mix!</button>
             </div>
-            <div id="alchResultCard" class="alch-result-card" style="display:none;">
+            <div id="alchResultCard" class="alch-result-card">
               <div class="alch-res-head">
-                <span id="alchRxnTitle" class="alch-rxn-title">—</span>
-                <button type="button" id="alchOpenBuilderBtn" class="btn xs emerald">🛠️ Open in Builder &amp; 3D</button>
+                <span id="alchRxnTitle" class="alch-rxn-title">Pick or type TWO compounds to mix!</span>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" id="alchUseProdBtn" class="btn xs purple" style="display:none;">↺ Use Product → Slot A</button>
+                  <button type="button" id="alchOpen3dBtn" class="btn xs emerald" style="display:none;">🛠️ Open in Builder &amp; 3D</button>
+                </div>
               </div>
               <div class="alch-ba-grid">
                 <div class="alch-ba-box before">
@@ -377,8 +389,9 @@
                   <div id="alchBeforeLbl" class="ba-lbl">—</div>
                 </div>
                 <div class="alch-ba-arrow">
+                  <span id="alchCondTop" class="ba-cond"></span>
                   <span class="ba-arrow-sym">→</span>
-                  <span id="alchArrowCond" class="ba-cond"></span>
+                  <span id="alchCondBot" class="ba-cond"></span>
                 </div>
                 <div class="alch-ba-box after">
                   <span class="ba-badge green">PRODUCT</span>
@@ -386,18 +399,28 @@
                   <div id="alchAfterLbl" class="ba-lbl">—</div>
                 </div>
               </div>
-              <div class="alch-edu-grid">
-                <div class="alch-edu-tile"><span class="edu-k">What Happened</span><p id="alchEduMech">—</p></div>
-                <div class="alch-edu-tile"><span class="edu-k">Why It Works</span><p id="alchEduWhy">—</p></div>
-                <div class="alch-edu-tile"><span class="edu-k">Real-World Use</span><p id="alchEduApp">—</p></div>
+              <div id="alchEduGrid" class="alch-edu-grid" style="display:none;">
+                <div class="alch-edu-tile"><span class="edu-k">What Happened</span><p id="alchEduHow">—</p></div>
+                <div class="alch-edu-tile"><span class="edu-k">Who Reacts</span><p id="alchEduWho">—</p></div>
+                <div class="alch-edu-tile"><span class="edu-k">Real-World Use</span><p id="alchEduUse">—</p></div>
               </div>
             </div>
           </div>
         </div>
         <aside class="alch-shelf-card">
-          <span class="card-title">🧪 Chemical Shelf <span class="th-lbl">ชั้นสารเคมี</span></span>
-          <div id="alchCatTabs" class="alch-cat-tabs"></div>
-          <div id="alchGuideBar" class="alch-guide-bar">Tap any card to place it on the bench.</div>
+          <div class="card-header">
+            <span class="card-title">🧪 Chemical Shelf <span class="th-lbl">ชั้นสารเคมี</span></span>
+            <span id="alchDiscCount" class="hint-text" style="font-size:10.5px;">0 Blocks</span>
+          </div>
+          <input type="text" id="alchSearchInp" class="formula-input" placeholder="Filter shelf (EN / ไทย / formula)…" />
+          <div id="alchCatTabs" class="alch-cat-tabs">
+            <button type="button" class="btn xs active" data-acat="ALL">All</button>
+            <button type="button" class="btn xs" data-acat="reagent">Reagents</button>
+            <button type="button" class="btn xs" data-acat="hydrocarbon">Hydrocarbons</button>
+            <button type="button" class="btn xs" data-acat="functional">Functional</button>
+            <button type="button" class="btn xs" data-acat="hetero">Hetero/Acyl</button>
+            <button type="button" class="btn xs" data-acat="aromatic">Aromatic</button>
+          </div>
           <div id="alchShelfGrid" class="alch-shelf-grid"></div>
         </aside>
       </div>
@@ -408,18 +431,26 @@
       <div class="qs-action-bar">
         <button type="button" id="qsRevealBtn" class="btn sm amber">👁️ Reveal Answer <span class="th-lbl">เฉลย</span></button>
         <div class="qs-center-meta">
-          <button type="button" id="qsTutBtn" class="btn sm purple">? Tutorial <span class="th-lbl">วิธีเล่น</span></button>
-          <span id="qsScorePill" class="fg-pill">Score 0/0 • 🔥 0</span>
+          <button type="button" id="qsTutorialBtn" class="btn sm purple">? Tutorial <span class="th-lbl">วิธีเล่น</span></button>
+          <span id="qsScoreBadge" class="fg-pill">Score 0/0 • 🔥 0</span>
+          <span id="qsTimerBadge" class="fg-pill" style="display:none;">⏱️ 60s</span>
+          <span id="qsHeartsBadge" class="fg-pill" style="display:none;">❤️❤️❤️</span>
         </div>
         <button type="button" id="qsSkipBtn" class="btn sm">⏭ Skip Question <span class="th-lbl">ข้ามข้อ</span></button>
       </div>
 
       <div class="qs-top">
         <div class="card-header">
-          <span id="qsTypeBadge" class="fg-pill">Quiz</span>
-          <div id="qsTypeBar" class="qs-type-bar"></div>
+          <span id="qsTypePill" class="fg-pill">Quiz</span>
+          <div id="qsTypeFilters" class="qs-type-bar">
+            <button type="button" class="btn xs active" data-qtype="skeletal_draw">✏️ Skeletal</button>
+            <button type="button" class="btn xs active" data-qtype="lewis_grid">🧪 Lewis</button>
+            <button type="button" class="btn xs active" data-qtype="naming">🏷️ Naming</button>
+            <button type="button" class="btn xs active" data-qtype="condensed_type">( ) Bracket</button>
+            <button type="button" class="btn xs active" data-qtype="choices">☑️ Choices</button>
+          </div>
         </div>
-        <div id="qsMasteryRow" class="mastery-row"></div>
+        <div id="qsMasteryBar" class="mastery-row"></div>
         <div id="qsQuestionText" class="qs-q-text">Loading question…</div>
         <div id="qsQuestionVisual" class="qs-q-visual"></div>
         <div id="qsHintBanner" class="qs-hint-banner"></div>
@@ -427,31 +458,46 @@
 
       <div class="qs-bottom">
         <div id="qBoxHex" class="q-ans-box">
-          <div class="hex-pad-wrap"><svg id="qHexSvg" viewBox="0 0 680 320"></svg></div>
+          <div class="hex-pad-wrap"><svg id="qHexSvg" viewBox="0 0 680 300"></svg></div>
           <div class="hex-toolbar">
-            <div id="qHexTools" class="stamp-row"></div>
+            <div id="qHexTools" class="stamp-row">
+              <button type="button" class="btn xs active" data-htool="BOND">✏️ Bond</button>
+              <button type="button" class="btn xs" data-htool="O">O</button>
+              <button type="button" class="btn xs" data-htool="N">N</button>
+              <button type="button" class="btn xs" data-htool="Cl">Cl</button>
+              <button type="button" class="btn xs" data-htool="Br">Br</button>
+              <button type="button" class="btn xs" data-htool="F">F</button>
+              <button type="button" class="btn xs" data-htool="S">S</button>
+              <button type="button" class="btn xs danger" data-htool="ERASE">⌫ Erase</button>
+            </div>
             <div class="stamp-row">
-              <input type="text" id="qHexOtherInp" class="formula-input" style="width:68px;padding:3px 6px;font-size:12px;" placeholder="I, P…" />
-              <button type="button" id="qHexOtherBtn" class="btn xs primary">Use</button>
+              <input type="text" id="qHexSearchEl" class="formula-input" style="width:68px;padding:3px 6px;font-size:12px;" placeholder="I, P…" />
+              <button type="button" id="qHexSearchBtn" class="btn xs primary">Use</button>
               <button type="button" id="qHexUndoBtn" class="btn xs">↶</button>
               <button type="button" id="qHexClearBtn" class="btn xs danger">Clear</button>
             </div>
           </div>
-          <div class="hint-text">Drag dot → dot (or tap bond for = / ≡)</div>
+          <div id="qHexActiveLbl" class="hint-text">Drag dot → dot (or tap bond for = / ≡)</div>
         </div>
 
         <div id="qBoxLewis" class="q-ans-box">
           <div class="lew-pad-wrap">
-            <svg id="qLewSvg" viewBox="0 0 680 310"></svg>
+            <svg id="qLewSvg" viewBox="0 0 680 290"></svg>
             <div id="qLewInline" class="lew-inline">
               <input type="text" id="qLewInput" placeholder="CH3, OH…" autocomplete="off" />
               <button type="button" id="qLewOkBtn" class="btn xs primary">OK</button>
-              <div id="qLewQuickChips" class="lew-quick-chips"></div>
-              <div class="lew-quick-hint">Tap chip or type • Enter = Save</div>
             </div>
           </div>
           <div class="hex-toolbar">
-            <span class="hint-text">Tap dot to place group • Drag box → dot to bond</span>
+            <div id="qLewTools" class="stamp-row">
+              <button type="button" class="btn xs active" data-ltool="TYPE">✏️ Type</button>
+              <button type="button" class="btn xs" data-ltool="CH3">CH₃</button>
+              <button type="button" class="btn xs" data-ltool="CH2">CH₂</button>
+              <button type="button" class="btn xs" data-ltool="CH">CH</button>
+              <button type="button" class="btn xs" data-ltool="OH">OH</button>
+              <button type="button" class="btn xs" data-ltool="O">O</button>
+              <button type="button" class="btn xs danger" data-ltool="ERASE">⌫ Erase</button>
+            </div>
             <div class="stamp-row">
               <button type="button" id="qLewUndoBtn" class="btn xs">↶ Undo</button>
               <button type="button" id="qLewClearBtn" class="btn xs danger">Clear</button>
@@ -461,7 +507,8 @@
 
         <div id="qBoxNaming" class="q-ans-box">
           <input type="text" id="qNameInput" class="formula-input qs-big-inp" placeholder="IUPAC name / ชื่อไทย…" autocomplete="off" />
-          <input type="text" id="qNameCommonInput" class="formula-input qs-big-inp" placeholder="Common / Plastic / Oil / Thai name (optional)…" autocomplete="off" />
+          <input type="text" id="qCommonInput" class="formula-input qs-big-inp" placeholder="Common / Plastic / Oil / Thai name (optional)…" autocomplete="off" />
+          <div id="qsWrongStack" class="qs-wrong-stack"></div>
         </div>
 
         <div id="qBoxCondensed" class="q-ans-box">
@@ -479,13 +526,12 @@
             <button type="button" class="kbd-btn" data-ins="OH">OH</button>
             <button type="button" class="kbd-btn" data-ins="COOH">COOH</button>
           </div>
+          <div id="qsCondWrongStack" class="qs-wrong-stack"></div>
         </div>
 
         <div id="qBoxChoices" class="q-ans-box">
-          <div id="qsChoices" class="qs-choices"></div>
+          <div id="qChoicesGrid" class="qs-choices"></div>
         </div>
-
-        <div id="qsWrongStack" class="qs-wrong-stack"></div>
 
         <div class="qs-footer">
           <div style="display:flex;gap:6px;">
@@ -593,22 +639,25 @@
       <div id="qsConfirmTitle" class="qs-confirm-title">Confirm</div>
       <div id="qsConfirmDesc" class="qs-confirm-desc">Are you sure?</div>
       <div class="qs-confirm-actions">
-        <button type="button" id="qsConfirmNo" class="btn sm">Cancel</button>
-        <button type="button" id="qsConfirmYes" class="btn sm amber">Confirm</button>
+        <button type="button" id="qsConfirmCancelBtn" class="btn sm">Cancel</button>
+        <button type="button" id="qsConfirmOkBtn" class="btn sm amber">Confirm</button>
       </div>
     </div>
   </div>
 
-  <div id="qsTutModal" class="modal-backdrop">
+  <div id="qsTutorialModal" class="modal-backdrop">
     <div class="modal-card">
       <div class="card-header">
         <span class="card-title">? How to Play Quiz Mode</span>
-        <button type="button" id="closeQsTutBtn" class="btn xs">✕</button>
+        <button type="button" id="qsTutCloseBtn" class="btn xs">✕</button>
       </div>
       <div class="qs-tut-list">
         <div class="qs-tut-item"><h4>✏️ Skeletal Drawing</h4><p>Drag from dot to dot to draw C–C bonds. Tap an existing bond to cycle single (–), double (=), or triple (≡). Pick <code>O</code>, <code>N</code>, <code>Cl</code>, etc. to stamp heteroatoms.</p></div>
         <div class="qs-tut-item"><h4>🧪 Lewis / Condensed Pad</h4><p>Tap a dot to pick a group chip (<code>CH₃</code>, <code>CH₂</code>, <code>OH</code>), then drag between boxes to bond them.</p></div>
         <div class="qs-tut-item"><h4>🏷️ Naming &amp; () Bracket</h4><p>Accepts IUPAC 2013 PINs, common names, Thai names, and bracket formulas like <code>(CH3)2CHOH</code>.</p></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="button" id="qsTutGotItBtn" class="btn sm primary">Got it!</button>
       </div>
     </div>
   </div>
@@ -619,27 +668,28 @@
   <script src="chem_i18n_th.js"></script>
   <script src="compounds.js"></script>
   <script src="compounds_additional.js"></script>
-  <script src="svg_renderer.js"></script>
+  <script src="render.js"></script>
   <script src="puzzles.js"></script>
   <script src="nomenclature_data.js"></script>
   <script src="nomenclature.js"></script>
   <script src="builder_layout.js"></script>
   <script src="builder_engine.js"></script>
-  <script src="viewer_3d.js"></script>
-  <script src="reactions_data.js"></script>
+  <script src="renderer_3d.js"></script>
+  <script src="react_data.js"></script>
   <script src="react_engine.js"></script>
   <script src="react_mode.js"></script>
   <script src="quiz_data.js"></script>
   <script src="quiz_pads.js"></script>
   <script src="quiz_mode.js"></script>
-  <script src="ui_enhancements.js"></script>
-  <script src="tutorial_hand.js"></script>
+  <script src="learner_tools.js"></script>
+  <script src="ui_guides.js"></script>
   <script src="app.js"></script>
+  <script src="subj_router.js"></script>
   <script src="subj_periodic.js"></script>
+  <script src="subj_bonding_vsepr.js"></script>
+  <script src="subj_imf_resonance.js"></script>
   <script src="subj_moles_energy.js"></script>
   <script src="subj_acidbase.js"></script>
-  <script src="fun_ux.js"></script>
-  <script src="mistake_notebook.js"></script>
 
   <script>
     if (/FBAN|FBAV|Line\/|Instagram/i.test(navigator.userAgent)) {

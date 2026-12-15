@@ -1,10 +1,9 @@
 /**
- * sw.js — Offline-First Service Worker for Valence Chemistry PWA (v18)
- * - Pre-caches every local asset individually (one missing file never aborts offline install)
- * - Bypasses external APIs (Supabase) so maintenance/offline errors are handled cleanly by storage_sync.js
- * - Supports offline navigation even with query strings like ?mol=aspirin
+ * sw.js — Offline-First Service Worker for Valence Chemistry PWA (v20)
+ * Synced 1-to-1 with project filenames (render.js, renderer_3d.js, react_data.js,
+ * learner_tools.js, ui_guides.js & all Pre-Organic subject modules).
  */
-const CACHE_NAME = 'valence-hashi-v18';
+const CACHE_NAME = 'valence-hashi-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -17,27 +16,28 @@ const ASSETS = [
   './chem_i18n_th.js',
   './compounds.js',
   './compounds_additional.js',
-  './svg_renderer.js',
+  './render.js',
   './puzzles.js',
   './nomenclature_data.js',
   './nomenclature.js',
   './builder_layout.js',
   './builder_engine.js',
-  './viewer_3d.js',
-  './reactions_data.js',
+  './renderer_3d.js',
+  './react_data.js',
   './react_engine.js',
   './react_mode.js',
   './quiz_data.js',
   './quiz_pads.js',
   './quiz_mode.js',
-  './ui_enhancements.js',
-  './tutorial_hand.js',
+  './learner_tools.js',
+  './ui_guides.js',
   './app.js',
+  './subj_router.js',
   './subj_periodic.js',
+  './subj_bonding_vsepr.js',
+  './subj_imf_resonance.js',
   './subj_moles_energy.js',
-  './subj_acidbase.js',
-  './fun_ux.js',
-  './mistake_notebook.js'
+  './subj_acidbase.js'
 ];
 
 self.addEventListener('install', (ev) => {
@@ -84,8 +84,12 @@ self.addEventListener('fetch', (ev) => {
             }
             return res;
           })
-          .catch(() => cachedPage);
-        return cachedPage || net;
+          .catch(() => cachedPage || new Response('Offline', { status: 503 }));
+        if (cachedPage) {
+          ev.waitUntil(net);
+          return cachedPage;
+        }
+        return net;
       })
     );
     return;
@@ -102,8 +106,12 @@ self.addEventListener('fetch', (ev) => {
           }
           return res;
         })
-        .catch(() => cached);
-      return cached || net;
+        .catch(() => cached || new Response('Offline', { status: 503 }));
+      if (cached) {
+        ev.waitUntil(net);
+        return cached;
+      }
+      return net;
     })
   );
 });

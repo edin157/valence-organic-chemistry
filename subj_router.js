@@ -1,11 +1,11 @@
 /**
- * subj_router.js v1.0 — Central Subject Switcher & Screen Registry
+ * subj_router.js v1.1 — Central Subject Switcher & Screen Registry
  * Coordinates Organic Lab + all General/Pre-Organic Chemistry modules cleanly.
- * Features:
- *  - Deterministic ordered tab bar (no setTimeout race conditions)
- *  - Automatically pauses 3D rendering when viewing General Chemistry subjects
- *  - Auto-refreshes active subject SVGs when Paper/Dark theme toggles
- *  - Cross-module helper: ChemSubjects.openInOrganicBuilder(query)
+ * Upgrades in v1.1:
+ *  - Scoped paper-theme MutationObserver (ignores unrelated body class changes like show-th)
+ *  - Auto-pauses active Quiz Sprint timer when switching away from Organic Lab
+ *  - Upgraded openInOrganicBuilder() to use resolveAnyToLayout() first
+ *  - Added aria-pressed state & horizontal scroll-into-view for active mobile subject pills
  */
 (function(global) {
   'use strict';
@@ -58,11 +58,16 @@
       });
     }
     
-    // Re-render active subject SVGs immediately whenever Dark <-> Paper theme toggles
-    if (typeof MutationObserver !== 'undefined' && !document.body.dataset.subjThemeObs) {
+    // Re-render active subject SVGs only when Paper/Dark theme actually toggles
+    if (typeof MutationObserver !== 'undefined' && document.body && !document.body.dataset.subjThemeObs) {
       document.body.dataset.subjThemeObs = '1';
+      let lastPaper = document.body.classList.contains('paper-theme');
       new MutationObserver(() => {
-        if (activeId !== 'organic') refreshActive();
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (activeId !== 'organic') refreshActive();
+        }
       }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     }
     
@@ -73,10 +78,17 @@
   function renderPills() {
     if (!ensureBar()) return;
     const items = [...registry.values()].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-    pillsEl.innerHTML = items.map((s) => `
-      <button type="button" class="subj-btn ${s.id === activeId ? 'active' : ''}" data-subj="${s.id}" title="${s.title || s.label}">
+    pillsEl.innerHTML = items.map((s) => {
+      const isAct = s.id === activeId;
+      return `<button type="button" class="subj-btn ${isAct ? 'active' : ''}" data-subj="${s.id}" aria-pressed="${isAct}" title="${s.title || s.label}">
         ${s.icon || '🧪'} ${s.label}${s.th ? ` <span class="th-lbl">${s.th}</span>` : ''}
-      </button>`).join('');
+      </button>`;
+    }).join('');
+    
+    const activeBtn = pillsEl.querySelector('.subj-btn.active');
+    if (activeBtn && activeBtn.scrollIntoView) {
+      try { activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' }); } catch (_) {}
+    }
   }
   
   function register(cfg) {
@@ -117,11 +129,13 @@
     if (prev && prev.onHide && activeId !== id) {
       try { prev.onHide(); } catch (_) {}
     }
+    if (activeId === 'organic' && id !== 'organic' && global.ChemQuiz && global.ChemQuiz.stop) {
+      global.ChemQuiz.stop();
+    }
     
     activeId = id;
     const isOrg = id === 'organic';
     
-    // Toggle Organic Lab workspace vs. General Chemistry screens
     for (const el of getOrganicEls()) {
       if (!isOrg) {
         if (el.dataset.prevDisp === undefined) el.dataset.prevDisp = el.style.display;
@@ -161,13 +175,14 @@
     if (global.ChemApp && global.ChemApp.switchToMode) {
       global.ChemApp.switchToMode('builder');
       if (nameOrSpec && global.ChemBuilder) {
-        const lay = global.ChemBuilder.buildFromName(nameOrSpec) || global.ChemBuilder.buildFromSpec(nameOrSpec);
+        const lay = (global.ChemBuilder.resolveAnyToLayout && global.ChemBuilder.resolveAnyToLayout(nameOrSpec)) ||
+          global.ChemBuilder.buildFromName(nameOrSpec) ||
+          global.ChemBuilder.buildFromSpec(nameOrSpec);
         if (lay) global.ChemApp.applyBuiltLayout(lay, nameOrSpec);
       }
     }
   }
   
-  // Register flagship Organic Lab tab first
   registry.set('organic', {
     id: 'organic',
     order: 0,
@@ -181,7 +196,6 @@
   
   function boot() {
     ensureBar();
-    // Attach screens for any subjects that registered before DOMContentLoaded
     const shell = document.querySelector('.app-shell');
     if (shell) {
       for (const entry of registry.values()) {
@@ -209,7 +223,8 @@
     refreshActive,
     openInOrganicBuilder,
     getActive: () => activeId,
+    isOrganicActive: () => activeId === 'organic',
     list: () => [...registry.values()].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)),
-    version: '1.0.0'
+    version: '1.1.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,16 +1,22 @@
 /**
- * subj_bonding_vsepr.js v1.0 — Pre-Organic Foundation #2: VSEPR Shapes, Formal Charge & σ/π Bonds
+ * subj_bonding_vsepr.js v1.1 — Pre-Organic Foundation #2: VSEPR Shapes, Formal Charge & σ/π Bonds
  * Registers cleanly via ChemSubjects (order: 20). 100% offline & Paper/Dark theme aware.
+ * Upgrades in v1.1:
+ *  - Smooth in-place slider updates for σ vs. π rotation (no innerHTML rebuild / thumb lag)
+ *  - Live Paper/Dark theme observer to refresh SVGs immediately on theme toggle
+ *  - Smarter VSEPR +/- domain stepper (steps cleanly across SN 6) & proper AXₙEₘ subscripts
  */
 (function (global) {
   'use strict';
+
+  const toSub = (n) => String(n).split('').map((c) => '₀₁₂₃₄₅₆₇₈₉'[Number(c)] || c).join('');
 
   const VSEPR_TABLE = {
     '2-0': { name:'Linear', th:'เส้นตรง', hyb:'sp', angle:'180°', eGeom:'Linear', ex:'CO₂, C₂H₂, BeCl₂', mol:'CO2',
       note:'Two electron domains repel to opposite sides (180°). Every alkyne carbon (–C≡C–) has this linear sp geometry.' },
     '3-0': { name:'Trigonal Planar', th:'สามเหลี่ยมแบนราบ', hyb:'sp²', angle:'120°', eGeom:'Trigonal Planar', ex:'BF₃, C₂H₄, H₂CO', mol:'Ethene',
       note:'Flat 120° triangle. Every alkene (C=C), carbonyl (C=O), and carbocation (R₃C⁺) adopts this trigonal planar shape.' },
-    '2-1': { name:'Bent (V-Shaped)', th:'มุมงอ', hyb:'sp²', angle:'~119°', eGeom:'Trigonal Planar', ex:'SO₂, O₃, NO₂⁻', mol:'',
+    '2-1': { name:'Bent (V-Shaped)', th:'มุมงอ', hyb:'sp²', angle:'~119°', eGeom:'Trigonal Planar', ex:'SO₂, O₃, NO₂⁻', mol:'Ozone',
       note:'One lone pair pushes the two bonds slightly closer than 120° because lone pairs occupy wider space than bonding pairs.' },
     '4-0': { name:'Tetrahedral', th:'ทรงสี่หน้า', hyb:'sp³', angle:'109.5°', eGeom:'Tetrahedral', ex:'CH₄, CCl₄, NH₄⁺', mol:'Methane',
       note:'3D tetrahedron — the foundation of all saturated alkanes! That is why carbon chains zig-zag instead of lying flat.' },
@@ -92,7 +98,6 @@
     const cx = 130, cy = 110, R = 64;
     const sn = x + e;
 
-    // 2.5D schematic coordinates for Steric Numbers 2–6: { dx, dy, depth: 'plane'|'wedge'|'dash' }
     const SLOTS = {
       2: [{ dx:-1, dy:0, d:'plane' }, { dx:1, dy:0, d:'plane' }],
       3: [{ dx:0, dy:-1, d:'plane' }, { dx:-0.866, dy:0.5, d:'plane' }, { dx:0.866, dy:0.5, d:'plane' }],
@@ -101,7 +106,6 @@
       6: [{ dx:0, dy:-1, d:'plane' }, { dx:0, dy:1, d:'plane' }, { dx:-0.92, dy:0.25, d:'wedge' }, { dx:0.92, dy:0.25, d:'wedge' }, { dx:-0.78, dy:-0.28, d:'dash' }, { dx:0.78, dy:-0.28, d:'dash' }]
     };
 
-    // Place lone pairs in physically preferred slots (equatorial for SN 5, axial-opposite for SN 6, top for SN 3/4)
     const lpOrder = sn === 5 ? [2, 3, 4, 0, 1] : sn === 6 ? [0, 1, 2, 3, 4, 5] : [0, 3, 2, 1];
     const lpSet = new Set(lpOrder.slice(0, e));
     const slots = SLOTS[sn] || SLOTS[4];
@@ -130,9 +134,10 @@
       }
     });
 
+    const axLbl = `AX${toSub(x)}${e > 0 ? 'E' + (e > 1 ? toSub(e) : '') : ''}`;
     out.push(`<circle cx="${cx}" cy="${cy}" r="20" fill="#0284c7" stroke="#7dd3fc" stroke-width="2.2"/>`);
     out.push(`<text x="${cx}" y="${cy + 5.5}" text-anchor="middle" fill="#ffffff" font-weight="900" font-size="15">A</text>`);
-    out.push(`<text x="${cx}" y="210" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">AX${x}${e > 0 ? 'E' + (e > 1 ? e : '') : ''} • SN = ${sn} • Wedge = front, Dash = back</text>`);
+    out.push(`<text x="${cx}" y="210" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${axLbl} • SN = ${sn} • Wedge = front, Dash = back</text>`);
     return `<svg viewBox="0 0 260 220" style="width:240px;height:205px;display:block;margin:0 auto;">${out.join('')}</svg>`;
   }
 
@@ -175,32 +180,27 @@
     const isPaper = document.body.classList.contains('paper-theme');
     const txt = isPaper ? '#0f172a' : '#e2e8f0';
     const rad = (deg * Math.PI) / 180;
-    const overlap = Math.abs(Math.cos(rad)); // 1 at 0/180°, 0 at 90°
+    const overlap = Math.abs(Math.cos(rad));
     const broken = kind !== 'single' && overlap < 0.35;
     const piCol = broken ? '#ef4444' : '#a855f7';
     const rightScaleY = Math.max(0.24, Math.abs(Math.cos(rad)));
     const rightSkewX = Math.sin(rad) * 18;
 
     const out = [];
-    // Sigma bond (always intact head-on overlap)
     out.push(`<ellipse cx="180" cy="95" rx="68" ry="15" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="2"/>`);
     out.push(`<text x="180" y="99" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="900">σ (Head-On)</text>`);
 
     if (kind === 'double' || kind === 'triple') {
-      // Left vertical p-orbital
       out.push(`<ellipse cx="115" cy="56" rx="14" ry="26" fill="rgba(168,85,247,0.32)" stroke="${piCol}" stroke-width="1.8"/>`);
       out.push(`<ellipse cx="115" cy="134" rx="14" ry="26" fill="rgba(168,85,247,0.18)" stroke="${piCol}" stroke-width="1.8"/>`);
-      // Right twisting p-orbital
       out.push(`<g transform="translate(245,95)">
         <ellipse cx="${rightSkewX.toFixed(1)}" cy="${(-39 * rightScaleY).toFixed(1)}" rx="${(14 + Math.abs(Math.sin(rad)) * 10).toFixed(1)}" ry="${(26 * rightScaleY).toFixed(1)}" fill="rgba(168,85,247,0.32)" stroke="${piCol}" stroke-width="1.8"/>
         <ellipse cx="${(-rightSkewX).toFixed(1)}" cy="${(39 * rightScaleY).toFixed(1)}" rx="${(14 + Math.abs(Math.sin(rad)) * 10).toFixed(1)}" ry="${(26 * rightScaleY).toFixed(1)}" fill="rgba(168,85,247,0.18)" stroke="${piCol}" stroke-width="1.8"/>
       </g>`);
-      // Pi overlap bridges (fade out as twist nears 90°)
       out.push(`<path d="M 128 46 Q 180 34 232 46" fill="none" stroke="${piCol}" stroke-width="${(1.5 + overlap * 3).toFixed(1)}" opacity="${(0.2 + overlap * 0.8).toFixed(2)}" stroke-dasharray="${broken ? '4 5' : 'none'}"/>`);
       out.push(`<path d="M 128 144 Q 180 156 232 144" fill="none" stroke="${piCol}" stroke-width="${(1.5 + overlap * 3).toFixed(1)}" opacity="${(0.2 + overlap * 0.8).toFixed(2)}" stroke-dasharray="${broken ? '4 5' : 'none'}"/>`);
       out.push(`<text x="180" y="24" text-anchor="middle" fill="${piCol}" font-size="11" font-weight="800">${broken ? '⚠️ π-Overlap Broken at ' + deg + '°!' : 'π Overlap: ' + Math.round(overlap * 100) + '%'}</text>`);
     } else {
-      // Rotating substituent arms on right C to show free rotation
       const hy = Math.cos(rad) * 44, hx = Math.sin(rad) * 16;
       out.push(`<line x1="115" y1="95" x2="88" y2="52" stroke="${txt}" stroke-width="2.6"/><circle cx="88" cy="52" r="8" fill="#1e3a8a"/><text x="88" y="55" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">H</text>`);
       out.push(`<line x1="245" y1="95" x2="${(268 + hx).toFixed(1)}" y2="${(95 - hy).toFixed(1)}" stroke="${txt}" stroke-width="2.6"/><circle cx="${(268 + hx).toFixed(1)}" cy="${(95 - hy).toFixed(1)}" r="8" fill="#1e3a8a"/><text x="${(268 + hx).toFixed(1)}" y="${(98 - hy).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">H</text>`);
@@ -213,17 +213,29 @@
       out.push(`<text x="180" y="178" text-anchor="middle" fill="#fb923c" font-size="10.5" font-weight="800">+ 2nd Perpendicular π Bond (Front/Back)</text>`);
     }
 
-    // Two Carbon nuclei
     out.push(`<circle cx="115" cy="95" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/><text x="115" y="100" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>`);
     out.push(`<circle cx="245" cy="95" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/><text x="245" y="100" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>`);
 
     return `<svg viewBox="0 0 360 190" style="width:100%;max-width:440px;height:185px;display:block;margin:0 auto;">${out.join('')}</svg>`;
   }
 
-  function setVseprDomain(nx, ne) {
-    const x = Math.max(2, Math.min(6, nx));
+  function updateSigmaPiLive() {
+    if (!screenEl) return;
+    const bm = BOND_MODES[bState.bondKind] || BOND_MODES.double;
+    const wrap = screenEl.querySelector('#bvSigmaWrap');
+    if (wrap) wrap.innerHTML = renderSigmaPiSVG(bState.bondKind, bState.rotDeg);
+    const lbl = screenEl.querySelector('#bvRotLbl');
+    if (lbl) lbl.innerHTML = `Twist Right Carbon: <b>${bState.rotDeg}°</b> ${bm.freeRot ? '(Free Rotation!)' : '(Try twisting to 90° to test π overlap)'}`;
+  }
+
+  function setVseprDomain(nx, ne, changed) {
+    let x = Math.max(2, Math.min(6, nx));
     let e = Math.max(0, Math.min(3, ne));
-    while (x + e > 6 && e > 0) e--;
+    if (changed === 'e') {
+      while (x + e > 6 && x > 2) x--;
+    } else {
+      while (x + e > 6 && e > 0) e--;
+    }
     if (!VSEPR_TABLE[`${x}-${e}`]) return;
     bState.x = x; bState.e = e;
     render();
@@ -270,7 +282,7 @@
             </div>
             <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${info.note}</p>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
-              ${presets.map(([lbl, px, pe]) => `<button type="button" class="btn xs ${bState.x===px && bState.e===pe ? 'active' : ''}" data-vpre="${px}:${pe}">${lbl}</button>`).join('')}
+              ${presets.map(([lbl, px, pe]) => `<button type="button" class="btn xs ${bState.x === px && bState.e === pe ? 'active' : ''}" data-vpre="${px}:${pe}">${lbl}</button>`).join('')}
             </div>
           </div>
         </div>`;
@@ -296,7 +308,7 @@
           <div class="pt-info-card">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
               <span class="hint-text">Element:</span>
-              ${Object.keys(FC_ELEMENTS).map((sym) => `<button type="button" class="btn xs ${bState.fcEl===sym ? 'active' : ''}" data-fcel="${sym}">${sym}</button>`).join('')}
+              ${Object.keys(FC_ELEMENTS).map((sym) => `<button type="button" class="btn xs ${bState.fcEl === sym ? 'active' : ''}" data-fcel="${sym}">${sym}</button>`).join('')}
             </div>
             <div class="bond-lab-grid">
               <div class="formula-box" style="flex-direction:row;align-items:center;justify-content:space-between;">
@@ -315,7 +327,7 @@
               </div>
             </div>
             <div class="pt-config-box">
-              FC = V (${meta.v}) − Nonbonding e⁻ (${nonBondE}) − Bonds (${bState.fcBonds}) = <b style="color:${fc===0?'#10b981':fc>0?'#f87171':'#38bdf8'};font-size:15px;">${fc > 0 ? '+' + fc : fc}</b>
+              FC = V (${meta.v}) − Nonbonding e⁻ (${nonBondE}) − Bonds (${bState.fcBonds}) = <b style="color:${fc === 0 ? '#10b981' : fc > 0 ? '#f87171' : '#38bdf8'};font-size:15px;">${fc > 0 ? '+' + fc : fc}</b>
             </div>
             <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${bState.fcNote}</p>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -330,14 +342,14 @@
           <div class="card-header">
             <span class="card-title">🔄 ${bm.title} <span class="th-lbl">• ${bm.th}</span></span>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <button type="button" class="btn xs ${bState.bondKind==='single'?'active':''}" data-bkind="single">C–C Single (σ)</button>
-              <button type="button" class="btn xs ${bState.bondKind==='double'?'active':''}" data-bkind="double">C=C Double (σ+π)</button>
-              <button type="button" class="btn xs ${bState.bondKind==='triple'?'active':''}" data-bkind="triple">C≡C Triple (σ+2π)</button>
+              <button type="button" class="btn xs ${bState.bondKind === 'single' ? 'active' : ''}" data-bkind="single">C–C Single (σ)</button>
+              <button type="button" class="btn xs ${bState.bondKind === 'double' ? 'active' : ''}" data-bkind="double">C=C Double (σ+π)</button>
+              <button type="button" class="btn xs ${bState.bondKind === 'triple' ? 'active' : ''}" data-bkind="triple">C≡C Triple (σ+2π)</button>
             </div>
           </div>
-          ${renderSigmaPiSVG(bState.bondKind, bState.rotDeg)}
+          <div id="bvSigmaWrap">${renderSigmaPiSVG(bState.bondKind, bState.rotDeg)}</div>
           <label class="formula-box">
-            <span class="formula-label">Twist Right Carbon: <b>${bState.rotDeg}°</b> ${bm.freeRot ? '(Free Rotation!)' : '(Try twisting to 90° to test π overlap)'}</span>
+            <span id="bvRotLbl" class="formula-label">Twist Right Carbon: <b>${bState.rotDeg}°</b> ${bm.freeRot ? '(Free Rotation!)' : '(Try twisting to 90° to test π overlap)'}</span>
             <input type="range" min="0" max="180" step="5" value="${bState.rotDeg}" id="bvRotSlider" />
           </label>
           <div class="math-grid">
@@ -352,9 +364,9 @@
     screenEl.innerHTML = `
       <div class="pt-subtabs">
         <div class="pt-tab-group">
-          <button type="button" class="btn sm ${bState.subTab==='vsepr'?'active':''}" data-bvtab="vsepr">📐 VSEPR &amp; Hybridization</button>
-          <button type="button" class="btn sm ${bState.subTab==='fc'?'active':''}" data-bvtab="fc">⚡ Formal Charge Lab</button>
-          <button type="button" class="btn sm ${bState.subTab==='sigmapi'?'active':''}" data-bvtab="sigmapi">🔄 σ vs. π Rotation</button>
+          <button type="button" class="btn sm ${bState.subTab === 'vsepr' ? 'active' : ''}" data-bvtab="vsepr">📐 VSEPR &amp; Hybridization</button>
+          <button type="button" class="btn sm ${bState.subTab === 'fc' ? 'active' : ''}" data-bvtab="fc">⚡ Formal Charge Lab</button>
+          <button type="button" class="btn sm ${bState.subTab === 'sigmapi' ? 'active' : ''}" data-bvtab="sigmapi">🔄 σ vs. π Rotation</button>
         </div>
       </div>
       ${body}`;
@@ -376,11 +388,11 @@
       const tab = ev.target.closest('[data-bvtab]');
       if (tab) { bState.subTab = tab.dataset.bvtab; render(); return; }
       const vx = ev.target.closest('[data-vx]');
-      if (vx) { setVseprDomain(bState.x + Number(vx.dataset.vx), bState.e); return; }
+      if (vx) { setVseprDomain(bState.x + Number(vx.dataset.vx), bState.e, 'x'); return; }
       const ve = ev.target.closest('[data-ve]');
-      if (ve) { setVseprDomain(bState.x, bState.e + Number(ve.dataset.ve)); return; }
+      if (ve) { setVseprDomain(bState.x, bState.e + Number(ve.dataset.ve), 'e'); return; }
       const vp = ev.target.closest('[data-vpre]');
-      if (vp) { const [px, pe] = vp.dataset.vpre.split(':').map(Number); setVseprDomain(px, pe); return; }
+      if (vp) { const [px, pe] = vp.dataset.vpre.split(':').map(Number); setVseprDomain(px, pe, 'pre'); return; }
       const o3 = ev.target.closest('[data-open3d]');
       if (o3 && global.ChemSubjects) { global.ChemSubjects.openInOrganicBuilder(o3.dataset.open3d); return; }
 
@@ -402,12 +414,26 @@
     });
 
     screenEl.addEventListener('input', (ev) => {
-      if (ev.target.id === 'bvRotSlider') { bState.rotDeg = Number(ev.target.value); render(); }
+      if (ev.target.id === 'bvRotSlider') {
+        bState.rotDeg = Number(ev.target.value);
+        updateSigmaPiLive();
+      }
     });
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (screenEl && screenEl.classList.contains('show')) render();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  global.ChemBondingVSEPR = { version: '1.0.0' };
+  global.ChemBondingVSEPR = { version: '1.1.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

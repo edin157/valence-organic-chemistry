@@ -1,13 +1,19 @@
 /**
- * subj_imf_resonance.js v1.0 — Pre-Organic Foundation #3: Polarity, IMFs & Curved-Arrow Resonance
+ * subj_imf_resonance.js v1.1 — Pre-Organic Foundation #3: Polarity, IMFs & Curved-Arrow Resonance
  * Registers cleanly via ChemSubjects (order: 30). 100% offline & Paper/Dark theme aware.
+ * Upgrades in v1.1:
+ *  - Fixed duplicate "Carbon" button labels using concise formula pills (CO₂, CCl₄, CHCl₃, cis/trans-DCE)
+ *  - Fixed water-miscibility accuracy for polar aprotic solvents (CHCl₃ & cis-DCE are immiscible in H₂O)
+ *  - Balanced IMF Boiling-Point Duel sides so the higher-BP compound isn't always on the left
+ *  - Added live Paper/Dark theme observer to refresh Polarity & Resonance SVGs immediately
  */
 (function (global) {
   'use strict';
 
   const POLAR_MOLS = [
     {
-      id:'co2', name:'Carbon Dioxide (CO₂)', th:'คาร์บอนไดออกไซด์', shape:'Linear (180°)', polar:false, mu:'0.00 D',
+      id:'co2', short:'CO₂', name:'Carbon Dioxide (CO₂)', th:'คาร์บอนไดออกไซด์', shape:'Linear (180°)', polar:false, mu:'0.00 D',
+      sol:'Slightly soluble (H₂CO₃)',
       note:'Each C=O bond is polar (ΔEN = 0.89), but the two equal bond dipoles point 180° opposite and cancel completely!',
       open:'CO2',
       atoms:[{x:160,y:95,el:'C',c:'#15803d'},{x:66,y:95,el:'O',c:'#dc2626'},{x:254,y:95,el:'O',c:'#dc2626'}],
@@ -16,7 +22,8 @@
       net:null
     },
     {
-      id:'h2o', name:'Water (H₂O)', th:'น้ำ', shape:'Bent (104.5°)', polar:true, mu:'1.85 D',
+      id:'h2o', short:'H₂O', name:'Water (H₂O)', th:'น้ำ', shape:'Bent (104.5°)', polar:true, mu:'1.85 D',
+      sol:'Universal Polar Solvent ✓',
       note:'Two lone pairs bend the molecule so both O–H bond dipoles point upward toward Oxygen and reinforce each other!',
       open:'Water',
       atoms:[{x:160,y:72,el:'O',c:'#dc2626'},{x:96,y:132,el:'H',c:'#1e3a8a'},{x:224,y:132,el:'H',c:'#1e3a8a'}],
@@ -25,7 +32,8 @@
       net:[160,148,160,34]
     },
     {
-      id:'bf3', name:'Boron Trifluoride (BF₃)', th:'โบรอนไตรฟลูออไรด์', shape:'Trigonal Planar (120°)', polar:false, mu:'0.00 D',
+      id:'bf3', short:'BF₃', name:'Boron Trifluoride (BF₃)', th:'โบรอนไตรฟลูออไรด์', shape:'Trigonal Planar (120°)', polar:false, mu:'0.00 D',
+      sol:'Reacts w/ H₂O (Lewis Acid)',
       note:'Even though B–F is extremely polar (ΔEN = 1.94), three identical vectors 120° apart cancel to zero.',
       open:'',
       atoms:[{x:160,y:98,el:'B',c:'#9a3412'},{x:160,y:34,el:'F',c:'#0f766e'},{x:102,y:132,el:'F',c:'#0f766e'},{x:218,y:132,el:'F',c:'#0f766e'}],
@@ -34,7 +42,8 @@
       net:null
     },
     {
-      id:'nh3', name:'Ammonia (NH₃)', th:'แอมโมเนีย', shape:'Trigonal Pyramidal (107°)', polar:true, mu:'1.47 D',
+      id:'nh3', short:'NH₃', name:'Ammonia (NH₃)', th:'แอมโมเนีย', shape:'Trigonal Pyramidal (107°)', polar:true, mu:'1.47 D',
+      sol:'Highly Miscible (H-Bonds) ✓',
       note:'The top lone pair pushes all three N–H bonds downward, creating a strong upward net dipole toward N.',
       open:'Ammonia',
       atoms:[{x:160,y:68,el:'N',c:'#ca8a04'},{x:98,y:130,el:'H',c:'#1e3a8a'},{x:160,y:140,el:'H',c:'#1e3a8a'},{x:222,y:130,el:'H',c:'#1e3a8a'}],
@@ -43,7 +52,8 @@
       net:[160,152,160,26]
     },
     {
-      id:'ccl4', name:'Carbon Tetrachloride (CCl₄)', th:'คาร์บอนเตตระคลอไรด์', shape:'Tetrahedral (109.5°)', polar:false, mu:'0.00 D',
+      id:'ccl4', short:'CCl₄', name:'Carbon Tetrachloride (CCl₄)', th:'คาร์บอนเตตระคลอไรด์', shape:'Tetrahedral (109.5°)', polar:false, mu:'0.00 D',
+      sol:'Immiscible (Nonpolar)',
       note:'Four identical C–Cl dipoles pull symmetrically in 3D space → cancels to a classic nonpolar organic solvent.',
       open:'CCl4',
       atoms:[{x:160,y:96,el:'C',c:'#15803d'},{x:160,y:34,el:'Cl',c:'#0f766e'},{x:96,y:132,el:'Cl',c:'#0f766e'},{x:224,y:132,el:'Cl',c:'#0f766e'},{x:160,y:152,el:'Cl',c:'#0f766e'}],
@@ -52,7 +62,8 @@
       net:null
     },
     {
-      id:'chcl3', name:'Chloroform (CHCl₃)', th:'คลอโรฟอร์ม', shape:'Tetrahedral (Asymmetric)', polar:true, mu:'1.04 D',
+      id:'chcl3', short:'CHCl₃', name:'Chloroform (CHCl₃)', th:'คลอโรฟอร์ม', shape:'Tetrahedral (Asymmetric)', polar:true, mu:'1.04 D',
+      sol:'Immiscible (No H-Bonds)',
       note:'Replacing one Cl with H breaks the tetrahedral symmetry — the three downward C–Cl dipoles no longer cancel!',
       open:'Chloroform',
       atoms:[{x:160,y:92,el:'C',c:'#15803d'},{x:160,y:32,el:'H',c:'#1e3a8a'},{x:98,y:134,el:'Cl',c:'#0f766e'},{x:222,y:134,el:'Cl',c:'#0f766e'},{x:160,y:150,el:'Cl',c:'#0f766e'}],
@@ -61,7 +72,8 @@
       net:[160,44,160,164]
     },
     {
-      id:'cisdce', name:'cis-1,2-Dichloroethene', th:'ซิส-1,2-ไดคลอโรอีทีน', shape:'Trigonal Planar (cis)', polar:true, mu:'1.90 D',
+      id:'cisdce', short:'cis-DCE', name:'cis-1,2-Dichloroethene', th:'ซิส-1,2-ไดคลอโรอีทีน', shape:'Trigonal Planar (cis)', polar:true, mu:'1.90 D',
+      sol:'Immiscible (Polar Aprotic)',
       note:'Both Cl atoms are locked on the SAME side of the C=C double bond → dipoles add upward (BP 60 °C).',
       open:'',
       atoms:[{x:126,y:102,el:'C',c:'#15803d'},{x:194,y:102,el:'C',c:'#15803d'},{x:90,y:52,el:'Cl',c:'#0f766e'},{x:230,y:52,el:'Cl',c:'#0f766e'},{x:90,y:146,el:'H',c:'#1e3a8a'},{x:230,y:146,el:'H',c:'#1e3a8a'}],
@@ -70,7 +82,8 @@
       net:[160,136,160,36]
     },
     {
-      id:'transdce', name:'trans-1,2-Dichloroethene', th:'ทรานส์-1,2-ไดคลอโรอีทีน', shape:'Trigonal Planar (trans)', polar:false, mu:'0.00 D',
+      id:'transdce', short:'trans-DCE', name:'trans-1,2-Dichloroethene', th:'ทรานส์-1,2-ไดคลอโรอีทีน', shape:'Trigonal Planar (trans)', polar:false, mu:'0.00 D',
+      sol:'Immiscible (Nonpolar)',
       note:'Cl atoms sit on OPPOSITE sides of the C=C bond → equal dipoles cancel completely (lower BP: 48 °C)!',
       open:'',
       atoms:[{x:126,y:98,el:'C',c:'#15803d'},{x:194,y:98,el:'C',c:'#15803d'},{x:90,y:48,el:'Cl',c:'#0f766e'},{x:230,y:146,el:'Cl',c:'#0f766e'},{x:90,y:146,el:'H',c:'#1e3a8a'},{x:230,y:48,el:'H',c:'#1e3a8a'}],
@@ -89,10 +102,10 @@
       why:'Ethanol has an –O–H bond that forms strong Hydrogen Bonds between molecules (+102 °C higher BP!), whereas Dimethyl Ether has no H directly bonded to O.'
     },
     {
-      title:'Shape & Branching: Linear vs. Spherical Alkane (Both C₅H₁₂, MW 72)',
-      a:{ name:'n-Pentane (Straight Chain)', bp:36, imfs:['Stronger LDF (Large Surface Area)'], open:'Pentane' },
-      b:{ name:'Neopentane (2,2-Dimethylpropane)', bp:9.5, imfs:['Weaker LDF (Compact Sphere)'], open:'2,2-Dimethylpropane' },
-      winner:'a',
+      title:'Shape & Branching: Spherical vs. Linear Alkane (Both C₅H₁₂, MW 72)',
+      a:{ name:'Neopentane (2,2-Dimethylpropane)', bp:9.5, imfs:['Weaker LDF (Compact Sphere)'], open:'2,2-Dimethylpropane' },
+      b:{ name:'n-Pentane (Straight Chain)', bp:36, imfs:['Stronger LDF (Large Surface Area)'], open:'Pentane' },
+      winner:'b',
       why:'Both are nonpolar alkanes with identical molar mass, but straight-chain n-pentane has greater surface-area contact for London Dispersion Forces.'
     },
     {
@@ -103,10 +116,10 @@
       why:'Even though H₂S is nearly twice as heavy, Oxygen is small & highly electronegative (F, O, N rule), giving H₂O a 3D Hydrogen-Bonding network.'
     },
     {
-      title:'Dimer Effect: Carboxylic Acid vs. Alcohol (Both MW 60)',
-      a:{ name:'Acetic Acid (CH₃COOH)', bp:118, imfs:['LDF','Dipole–Dipole','H-Bond Dimers (2×)'], open:'Acetic acid' },
-      b:{ name:'Propan-1-ol (CH₃CH₂CH₂OH)', bp:97, imfs:['LDF','Dipole–Dipole','H-Bonding'], open:'Propan-1-ol' },
-      winner:'a',
+      title:'Dimer Effect: Alcohol vs. Carboxylic Acid (Both MW 60)',
+      a:{ name:'Propan-1-ol (CH₃CH₂CH₂OH)', bp:97, imfs:['LDF','Dipole–Dipole','H-Bonding'], open:'Propan-1-ol' },
+      b:{ name:'Acetic Acid (CH₃COOH)', bp:118, imfs:['LDF','Dipole–Dipole','H-Bond Dimers (2×)'], open:'Acetic acid' },
+      winner:'b',
       why:'Carboxylic acids possess both a C=O acceptor and –OH donor, pairing up into double H-bonded dimers that require extra heat to vaporize.'
     },
     {
@@ -117,10 +130,10 @@
       why:'With identical molar mass (58 g/mol), Acetone’s strongly polar carbonyl (C=O) adds Dipole–Dipole attractions (+56 °C boost over Butane).'
     },
     {
-      title:'Chain Length & Electron Cloud: Octane vs. Propane',
-      a:{ name:'Octane (C₈H₁₈, Gasoline)', bp:126, imfs:['Strong LDF (Large e⁻ Cloud)'], open:'Octane' },
-      b:{ name:'Propane (C₃H₈, LPG Gas)', bp:-42, imfs:['Weak LDF (Small e⁻ Cloud)'], open:'Propane' },
-      winner:'a',
+      title:'Chain Length & Electron Cloud: Propane vs. Octane',
+      a:{ name:'Propane (C₃H₈, LPG Gas)', bp:-42, imfs:['Weak LDF (Small e⁻ Cloud)'], open:'Propane' },
+      b:{ name:'Octane (C₈H₁₈, Gasoline)', bp:126, imfs:['Strong LDF (Large e⁻ Cloud)'], open:'Octane' },
+      winner:'b',
       why:'More carbon/hydrogen atoms mean a larger, more polarizable electron cloud → stronger instantaneous London Dispersion Forces (liquid vs. gas at room temp).'
     }
   ];
@@ -218,7 +231,6 @@
       }
     }
 
-    // Individual bond dipole arrows (+-->)
     for (const [x1, y1, x2, y2] of m.dipoles) {
       const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
       const cx = x1 + ux * 8, cy = y1 + uy * 8, px = -uy * 5, py = ux * 5;
@@ -226,7 +238,6 @@
       out.push(`<line x1="${(cx - px).toFixed(1)}" y1="${(cy - py).toFixed(1)}" x2="${(cx + px).toFixed(1)}" y2="${(cy + py).toFixed(1)}" stroke="#f59e0b" stroke-width="2.2"/>`);
     }
 
-    // Net molecular dipole arrow
     if (m.net) {
       const [x1, y1, x2, y2] = m.net;
       out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#f43f5e" stroke-width="3.6" stroke-dasharray="6 3" opacity="0.88" marker-end="url(#netArr)"/>`);
@@ -274,7 +285,6 @@
       out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#c084fc" stroke-width="2.8" stroke-dasharray="6 4"/>`);
     }
 
-    // Purple curved electron-pushing arrows (only on Contributors A/B)
     if (!isHyb && st.arrows) {
       for (const d of st.arrows) {
         out.push(`<path d="${d}" fill="none" stroke="#c084fc" stroke-width="2.6" marker-end="url(#curvArr)"/>`);
@@ -321,11 +331,11 @@
             <div class="math-grid">
               <div class="stat-tile"><span class="stat-k">Geometry</span><span class="stat-v" style="font-size:12px;">${m.shape}</span></div>
               <div class="stat-tile"><span class="stat-k">Net Dipole (μ)</span><span class="stat-v ${m.polar ? 'warn' : 'ok'}">${m.mu}</span></div>
-              <div class="stat-tile"><span class="stat-k">Water Mix?</span><span class="stat-v" style="font-size:12px;">${m.polar ? 'Like Dissolves Like ✓' : 'Immiscible (Oil-like)'}</span></div>
+              <div class="stat-tile"><span class="stat-k">Water Mix?</span><span class="stat-v" style="font-size:12px;">${m.sol}</span></div>
             </div>
             <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${m.note}</p>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
-              ${POLAR_MOLS.map((pm, idx) => `<button type="button" class="btn xs ${idx===iState.polIdx?'active':''}" data-polidx="${idx}">${pm.name.split(' ')[0]}</button>`).join('')}
+              ${POLAR_MOLS.map((pm, idx) => `<button type="button" class="btn xs ${idx === iState.polIdx ? 'active' : ''}" data-polidx="${idx}">${pm.short}</button>`).join('')}
             </div>
           </div>
         </div>`;
@@ -351,10 +361,10 @@
               return `<div class="formula-box" style="gap:6px;${border}">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                   <b style="font-size:13.5px;">${item.name}</b>
-                  ${!revealed ? `<button type="button" class="btn xs primary" data-imfguess="${side}">Higher BP?</button>` : `<b style="font-family:var(--font-mono);color:${isWin?'#10b981':'var(--muted)'};">${item.bp} °C ${isWin?'🏆':''}</b>`}
+                  ${!revealed ? `<button type="button" class="btn xs primary" data-imfguess="${side}">Higher BP?</button>` : `<b style="font-family:var(--font-mono);color:${isWin ? '#10b981' : 'var(--muted)'};">${item.bp} °C ${isWin ? '🏆' : ''}</b>`}
                 </div>
                 ${revealed ? `
-                  <div class="acc-xp-bar"><div class="acc-xp-fill" style="width:${bpBar(item.bp)}%;background:${isWin?'#10b981':'#64748b'};"></div></div>
+                  <div class="acc-xp-bar"><div class="acc-xp-fill" style="width:${bpBar(item.bp)}%;background:${isWin ? '#10b981' : '#64748b'};"></div></div>
                   <div style="display:flex;gap:4px;flex-wrap:wrap;">${item.imfs.map((f) => `<span class="fg-pill" style="font-size:10px;">${f}</span>`).join('')}</div>
                   ${item.open ? `<button type="button" class="btn xs" data-imfopen="${item.open}" style="align-self:flex-start;">🧊 Inspect in 3D</button>` : ''}
                 ` : `<span class="hint-text">Tap to predict!</span>`}
@@ -372,9 +382,9 @@
             <span class="card-title">➰ Curved-Arrow Resonance</span>
             ${renderResonanceSVG(rc, iState.resView)}
             <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;">
-              <button type="button" class="btn xs ${iState.resView===0?'active':''}" data-rview="0">Structure A</button>
-              <button type="button" class="btn xs ${iState.resView===1?'active':''}" data-rview="1">Structure B</button>
-              <button type="button" class="btn xs purple ${iState.resView===2?'active':''}" data-rview="2">✨ Hybrid</button>
+              <button type="button" class="btn xs ${iState.resView === 0 ? 'active' : ''}" data-rview="0">Structure A</button>
+              <button type="button" class="btn xs ${iState.resView === 1 ? 'active' : ''}" data-rview="1">Structure B</button>
+              <button type="button" class="btn xs purple ${iState.resView === 2 ? 'active' : ''}" data-rview="2">✨ Hybrid</button>
             </div>
           </div>
           <div class="pt-info-card">
@@ -389,7 +399,7 @@
             </div>
             <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${rc.desc}</p>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
-              ${RES_CASES.map((c, idx) => `<button type="button" class="btn xs ${idx===iState.resIdx?'active':''}" data-residx="${idx}">${c.name.split(' ')[0]}</button>`).join('')}
+              ${RES_CASES.map((c, idx) => `<button type="button" class="btn xs ${idx === iState.resIdx ? 'active' : ''}" data-residx="${idx}">${c.name.split(' ')[0]}</button>`).join('')}
             </div>
           </div>
         </div>`;
@@ -398,9 +408,9 @@
     screenEl.innerHTML = `
       <div class="pt-subtabs">
         <div class="pt-tab-group">
-          <button type="button" class="btn sm ${iState.subTab==='polarity'?'active':''}" data-imftab="polarity">🧲 Polarity &amp; Symmetry</button>
-          <button type="button" class="btn sm ${iState.subTab==='imf'?'active':''}" data-imftab="imf">🌡️ IMF &amp; Boiling Point</button>
-          <button type="button" class="btn sm ${iState.subTab==='resonance'?'active':''}" data-imftab="resonance">➰ Resonance Arrows</button>
+          <button type="button" class="btn sm ${iState.subTab === 'polarity' ? 'active' : ''}" data-imftab="polarity">🧲 Polarity &amp; Symmetry</button>
+          <button type="button" class="btn sm ${iState.subTab === 'imf' ? 'active' : ''}" data-imftab="imf">🌡️ IMF &amp; Boiling Point</button>
+          <button type="button" class="btn sm ${iState.subTab === 'resonance' ? 'active' : ''}" data-imftab="resonance">➰ Resonance Arrows</button>
         </div>
       </div>
       ${body}`;
@@ -433,10 +443,21 @@
       const rView = ev.target.closest('[data-rview]');
       if (rView) { iState.resView = Number(rView.dataset.rview); render(); }
     });
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (screenEl && screenEl.classList.contains('show')) render();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  global.ChemIMFResonance = { version: '1.0.0' };
+  global.ChemIMFResonance = { version: '1.1.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,12 +1,10 @@
 /**
- * subj_acidbase.js v2.0 — Pre-Organic Foundation #5: Titration, ARIO pKₐ & Lewis Nucleophile/Electrophile Lab
+ * subj_acidbase.js v2.1 — Pre-Organic Foundation #5: Titration, ARIO pKₐ & Lewis Nucleophile/Electrophile Lab
  * Registers cleanly via ChemSubjects (order: 50). 100% offline & Paper/Dark theme aware.
- * Upgrades in v2.0:
- *  - Wired into central subj_router.js (no setTimeout or manual DOM hiding)
- *  - Exact charge-balance pH solver (continuous across 0–50 mL, incl. weak organic Phenol)
- *  - Smooth in-place slider updates + Live %HA / %A⁻ buffer ratio + Indicator match checker
- *  - New ARIO Organic Acidity (pKₐ) Explorer & Equilibrium Direction Calculator
- *  - New Lewis Acid–Base & Curved-Arrow Nucleophile/Electrophile Simulator
+ * Upgrades in v2.1:
+ *  - Live Paper/Dark theme observer so Titration, Flask & Lewis SVGs re-render immediately on theme toggle
+ *  - Fixed truncated byproduct display in Lewis Curved-Arrow product box (two-line layout)
+ *  - Aligned Acetylene/Ethyne PIN labels & exact acetic acid equivalence-point pH (8.73)
  */
 (function (global) {
   'use strict';
@@ -14,7 +12,7 @@
   const ACIDS = {
     hcl:    { name:'HCl (Strong Acid)',      th:'กรดไฮโดรคลอริก (กรดแก่)', strong:true,  pKa:-6.3, ha:'HCl',      a:'Cl⁻',      open:'',             note:'100% ionized in water; equivalence point is strictly neutral (pH 7.00).' },
     formic: { name:'HCOOH (Formic Acid)',    th:'กรดฟอร์มิก (กรดอ่อน)',     strong:false, pKa:3.75, ha:'HCOOH',    a:'HCOO⁻',    open:'Formic acid',  note:'Strongest simple carboxylic acid (pKₐ 3.75); equivalence salt HCOO⁻ is mildly basic (pH 8.23).' },
-    acetic: { name:'CH₃COOH (Acetic Acid)',  th:'กรดแอซีติก (กรดอ่อน)',     strong:false, pKa:4.76, ha:'CH₃COOH',  a:'CH₃COO⁻',  open:'Acetic acid',  note:'Vinegar acid; forms a classic buffer around pH 4.76 ± 1 and reaches equivalence at pH 8.72.' },
+    acetic: { name:'CH₃COOH (Acetic Acid)',  th:'กรดแอซีติก (กรดอ่อน)',     strong:false, pKa:4.76, ha:'CH₃COOH',  a:'CH₃COO⁻',  open:'Acetic acid',  note:'Vinegar acid; forms a classic buffer around pH 4.76 ± 1 and reaches equivalence at pH 8.73.' },
     phenol: { name:'C₆H₅OH (Phenol)',        th:'ฟีนอล (กรดอินทรีย์อ่อนมาก)', strong:false, pKa:9.95, ha:'C₆H₅OH',   a:'C₆H₅O⁻',   open:'Phenol',       note:'Much weaker than –COOH (pKₐ 9.95): reacts with strong base NaOH, but NOT with weak NaHCO₃!' }
   };
 
@@ -83,7 +81,7 @@
       items:[
         { f:'CH₃–CH₃ (sp³)', conj:'25% s-char', pKa:50, note:'Alkane C–H is essentially non-acidic.' },
         { f:'CH₂=CH₂ (sp²)', conj:'33% s-char', pKa:44, note:'Alkene C–H holds lone pair closer than sp³.' },
-        { f:'HC≡CH (sp)',    conj:'50% s-char', pKa:25, note:'Terminal alkyne C–H can be deprotonated by NaNH₂ (pKₐ 38) to make C–C bonds!' }
+        { f:'HC≡CH (sp)',    conj:'50% s-char', pKa:25, note:'Terminal alkyne (Acetylene) C–H can be deprotonated by NaNH₂ (pKₐ 38) to make C–C bonds!' }
       ]
     }
   };
@@ -92,7 +90,7 @@
     { label:'CH₃COOH (pKₐ 4.8)', pKa:4.76, conj:'CH₃COO⁻' },
     { label:'Phenol (pKₐ 10.0)', pKa:9.95, conj:'C₆H₅O⁻' },
     { label:'Ethanol (pKₐ 16.0)', pKa:16.0, conj:'CH₃CH₂O⁻' },
-    { label:'Ethyne (pKₐ 25.0)', pKa:25.0, conj:'HC≡C⁻' }
+    { label:'Acetylene / Ethyne (pKₐ 25.0)', pKa:25.0, conj:'HC≡C⁻' }
   ];
   const EQ_BASES = [
     { label:'HCO₃⁻ (conj. H₂CO₃, pKₐ 6.4)', conjAcid:'H₂CO₃', conjPKa:6.35 },
@@ -105,35 +103,35 @@
       id:'proton', title:'Brønsted Acid–Base (H⁺ Transfer)',
       nu:'HO⁻', nuName:'Hydroxide (Lewis Base / Nucleophile)', nuRole:'Donates lone pair on O',
       el:'H–Cl', elName:'Hydrochloric Acid (Lewis Acid / Electrophile)', elRole:'Accepts e⁻ at δ⁺ H; Cl⁻ leaves',
-      prod:'H₂O + Cl⁻',
+      prod:'H₂O + Cl⁻', prodMain:'H₂O', prodSub:'+ Cl⁻',
       why:'Every Brønsted acid–base reaction is also a Lewis reaction: the curved arrow ALWAYS starts at the electron-rich lone pair (HO⁻) and points to the electron-poor H atom!'
     },
     {
       id:'boron', title:'Classic Lewis Adduct (No H⁺ Needed!)',
       nu:':NH₃', nuName:'Ammonia (Lewis Base)', nuRole:'Donates N lone pair',
       el:'BH₃', elName:'Borane (Lewis Acid)', elRole:'Empty 2p orbital on B accepts e⁻',
-      prod:'H₃N⁺–BH₃⁻',
+      prod:'H₃N⁺–BH₃⁻', prodMain:'H₃N⁺–BH₃⁻', prodSub:'Adduct',
       why:'No proton is transferred at all! Boron has only 6 valence electrons (an empty p orbital), so Ammonia donates its lone pair to form a coordinate covalent bond.'
     },
     {
       id:'sn2', title:'Organic Sₙ2 Nucleophilic Substitution',
       nu:'HO⁻', nuName:'Hydroxide (Nucleophile)', nuRole:'Attacks δ⁺ Carbon from backside',
       el:'CH₃–Br', elName:'Bromomethane (Electrophile)', elRole:'Polar C–Br bond; Br⁻ leaves',
-      prod:'CH₃–OH + Br⁻',
+      prod:'CH₃–OH + Br⁻', prodMain:'CH₃–OH', prodSub:'+ Br⁻',
       why:'Electronegative Br pulls electrons away from Carbon, leaving Carbon δ⁺ (electrophilic). HO⁻ donates a lone pair to Carbon while kicking out the Br⁻ leaving group.'
     },
     {
       id:'carbonyl', title:'Nucleophilic Addition to Carbonyl (C=O)',
       nu:'H⁻ (NaBH₄)', nuName:'Hydride Nucleophile', nuRole:'Attacks δ⁺ Carbonyl Carbon',
       el:'H₂C=O', elName:'Formaldehyde (Electrophile)', elRole:'π bond breaks onto O⁻',
-      prod:'CH₃–O⁻ (→ CH₃OH)',
+      prod:'CH₃–O⁻ (→ CH₃OH)', prodMain:'CH₃–O⁻', prodSub:'→ CH₃OH',
       why:'In aldehydes and ketones, Oxygen pulls π electrons strongly, making the C=O carbon a prime electrophile for nucleophilic addition!'
     },
     {
       id:'alkene', title:'Alkene π-Bond as a Nucleophile',
       nu:'CH₂=CH₂', nuName:'Ethene π Bond (Nucleophile)', nuRole:'Exposed π cloud attacks H⁺',
       el:'H–Br', elName:'Hydrogen Bromide (Electrophile)', elRole:'H⁺ adds; Br⁻ attacks carbocation',
-      prod:'CH₃–CH₂–Br',
+      prod:'CH₃–CH₂–Br', prodMain:'CH₃CH₂Br', prodSub:'Addition',
       why:'In Organic Chemistry, π bonds themselves act as Lewis bases! The loose π electron cloud of an alkene reaches out to grab H⁺ from HBr.'
     }
   ];
@@ -224,11 +222,9 @@
     const curX = toX(aState.volNaOH), curY = toY(pH);
 
     return `<svg viewBox="0 0 380 212" style="width:100%;max-width:480px;height:212px;display:block;margin:0 auto;">
-      <!-- Indicator Transition Band -->
       <rect x="42" y="${bandY1.toFixed(1)}" width="316" height="${Math.max(4, bandY2 - bandY1).toFixed(1)}" fill="rgba(168,85,247,0.18)" />
       <text x="355" y="${(bandY1 + 10).toFixed(1)}" text-anchor="end" fill="#c084fc" font-size="8.5" font-weight="700">${ind.name} (${ind.range[0]}–${ind.range[1]})</text>
 
-      <!-- Grid & Axes -->
       <line x1="42" y1="${toY(7).toFixed(1)}" x2="358" y2="${toY(7).toFixed(1)}" stroke="${grid}" stroke-dasharray="4 4"/>
       <line x1="${toX(25).toFixed(1)}" y1="18" x2="${toX(25).toFixed(1)}" y2="190" stroke="${grid}" stroke-dasharray="4 4"/>
       <line x1="42" y1="18" x2="42" y2="190" stroke="${txt}" stroke-width="1.5"/>
@@ -239,18 +235,14 @@
       <text x="36" y="22" text-anchor="end" fill="${txt}" font-size="9">14</text>
       <text x="${toX(25).toFixed(1)}" y="200" text-anchor="middle" fill="${txt}" font-size="8.5">25</text>
 
-      <!-- Curve -->
       <polyline points="${pts.join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2.8" stroke-linejoin="round"/>
 
-      <!-- Half-Equivalence Buffer Marker (Weak Acids) -->
       ${!acid.strong ? `<circle cx="${toX(12.5).toFixed(1)}" cy="${toY(halfPH).toFixed(1)}" r="4" fill="#fbbf24"/>
         <text x="${(toX(12.5) + 6).toFixed(1)}" y="${(toY(halfPH) + 12).toFixed(1)}" fill="#fbbf24" font-size="8.5" font-weight="800">pH = pKₐ (${acid.pKa})</text>` : ''}
 
-      <!-- Equivalence Point Marker -->
       <circle cx="${toX(25).toFixed(1)}" cy="${toY(eqPH).toFixed(1)}" r="4.5" fill="#10b981"/>
       <text x="${(toX(25) + 6).toFixed(1)}" y="${(toY(eqPH) - 4).toFixed(1)}" fill="#34d399" font-size="8.5" font-weight="800">Eq. Pt (pH ${eqPH.toFixed(1)})</text>
 
-      <!-- Current Live Dot -->
       <circle id="abLiveDot" cx="${curX.toFixed(1)}" cy="${curY.toFixed(1)}" r="6.5" fill="#f43f5e" stroke="#ffffff" stroke-width="2"/>
     </svg>`;
   }
@@ -271,30 +263,26 @@
   function renderLewisSVG(lc) {
     const isPaper = document.body.classList.contains('paper-theme');
     const txt = isPaper ? '#0f172a' : '#f8fafc';
-    return `<svg viewBox="0 0 380 140" style="width:100%;max-width:460px;height:138px;display:block;margin:0 auto;">
+    return `<svg viewBox="0 0 392 140" style="width:100%;max-width:480px;height:138px;display:block;margin:0 auto;">
       <defs><marker id="lewArr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc"/></marker></defs>
-      <!-- Curved electron-pair donation arrow -->
-      <path d="M 102 48 Q 168 10 226 48" fill="none" stroke="#c084fc" stroke-width="2.8" marker-end="url(#lewArr)"/>
-      <text x="165" y="20" text-anchor="middle" fill="#c084fc" font-size="11" font-weight="900">e⁻ Pair Flow (Nu: → E⁺)</text>
+      <path d="M 98 48 Q 164 10 220 48" fill="none" stroke="#c084fc" stroke-width="2.8" marker-end="url(#lewArr)"/>
+      <text x="160" y="20" text-anchor="middle" fill="#c084fc" font-size="11" font-weight="900">e⁻ Pair Flow (Nu: → E⁺)</text>
 
-      <!-- Nucleophile -->
-      <rect x="24" y="54" width="112" height="44" rx="12" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2"/>
-      <text x="80" y="81" text-anchor="middle" fill="${txt}" font-size="14" font-weight="900">${lc.nu}</text>
-      <text x="80" y="114" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">Nucleophile / Base</text>
+      <rect x="18" y="54" width="110" height="44" rx="12" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2"/>
+      <text x="73" y="81" text-anchor="middle" fill="${txt}" font-size="14" font-weight="900">${lc.nu}</text>
+      <text x="73" y="114" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">Nucleophile / Base</text>
 
-      <text x="158" y="81" text-anchor="middle" fill="${txt}" font-size="16" font-weight="900">+</text>
+      <text x="148" y="81" text-anchor="middle" fill="${txt}" font-size="16" font-weight="900">+</text>
 
-      <!-- Electrophile -->
-      <rect x="178" y="54" width="102" height="44" rx="12" fill="rgba(239,68,68,0.20)" stroke="#f87171" stroke-width="2"/>
-      <text x="229" y="81" text-anchor="middle" fill="${txt}" font-size="14" font-weight="900">${lc.el}</text>
-      <text x="229" y="114" text-anchor="middle" fill="#f87171" font-size="10" font-weight="800">Electrophile / Acid</text>
+      <rect x="166" y="54" width="100" height="44" rx="12" fill="rgba(239,68,68,0.20)" stroke="#f87171" stroke-width="2"/>
+      <text x="216" y="81" text-anchor="middle" fill="${txt}" font-size="14" font-weight="900">${lc.el}</text>
+      <text x="216" y="114" text-anchor="middle" fill="#f87171" font-size="10" font-weight="800">Electrophile / Acid</text>
 
-      <text x="294" y="81" text-anchor="middle" fill="#10b981" font-size="16" font-weight="900">→</text>
+      <text x="282" y="81" text-anchor="middle" fill="#10b981" font-size="16" font-weight="900">→</text>
 
-      <!-- Product -->
-      <rect x="308" y="54" width="66" height="44" rx="10" fill="rgba(16,185,129,0.20)" stroke="#10b981" stroke-width="1.8"/>
-      <text x="341" y="74" text-anchor="middle" fill="${txt}" font-size="9.5" font-weight="800">Product</text>
-      <text x="341" y="88" text-anchor="middle" fill="#10b981" font-size="9.5" font-weight="900">${lc.prod.split(' ')[0]}</text>
+      <rect x="298" y="54" width="82" height="44" rx="10" fill="rgba(16,185,129,0.20)" stroke="#10b981" stroke-width="1.8"/>
+      <text x="339" y="73" text-anchor="middle" fill="${txt}" font-size="10.5" font-weight="900">${lc.prodMain}</text>
+      <text x="339" y="89" text-anchor="middle" fill="#10b981" font-size="9.5" font-weight="800">${lc.prodSub}</text>
     </svg>`;
   }
 
@@ -418,8 +406,8 @@
         <div class="card">
           <div class="card-header"><span class="card-title">⚖️ Predict Acid–Base Reaction Direction (Lower pKₐ Donates H⁺!)</span></div>
           <div class="bond-lab-grid">
-            <div class="formula-box"><span class="formula-label">Organic Acid (Left)</span><select id="abEqAcid" class="ctrl-select" style="max-width:none;">${EQ_ACIDS.map((a, i) => `<option value="${i}" ${i===aState.eqAcidIdx?'selected':''}>${a.label}</option>`).join('')}</select></div>
-            <div class="formula-box"><span class="formula-label">Base Added</span><select id="abEqBase" class="ctrl-select" style="max-width:none;">${EQ_BASES.map((b, i) => `<option value="${i}" ${i===aState.eqBaseIdx?'selected':''}>${b.label}</option>`).join('')}</select></div>
+            <div class="formula-box"><span class="formula-label">Organic Acid (Left)</span><select id="abEqAcid" class="ctrl-select" style="max-width:none;">${EQ_ACIDS.map((a, i) => `<option value="${i}" ${i === aState.eqAcidIdx ? 'selected' : ''}>${a.label}</option>`).join('')}</select></div>
+            <div class="formula-box"><span class="formula-label">Base Added</span><select id="abEqBase" class="ctrl-select" style="max-width:none;">${EQ_BASES.map((b, i) => `<option value="${i}" ${i === aState.eqBaseIdx ? 'selected' : ''}>${b.label}</option>`).join('')}</select></div>
           </div>
           <div class="pt-config-box" style="color:${favorsRight ? '#10b981' : '#f87171'};">
             ${favorsRight ? '✅ Reaction Proceeds Forward (→)!' : '❌ Equilibrium Favors Reactants (←) — Base Too Weak!'} &nbsp;|&nbsp; K_eq ≈ ${keqStr}
@@ -510,10 +498,21 @@
       if (ev.target.id === 'abEqAcid') { aState.eqAcidIdx = Number(ev.target.value); renderAcidBaseScreen(); }
       else if (ev.target.id === 'abEqBase') { aState.eqBaseIdx = Number(ev.target.value); renderAcidBaseScreen(); }
     });
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (screenEl && screenEl.classList.contains('show')) renderAcidBaseScreen();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  global.ChemAcidBase = { version: '2.0.0' };
+  global.ChemAcidBase = { version: '2.1.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

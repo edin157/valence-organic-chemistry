@@ -1,17 +1,20 @@
 /**
- * subj_periodic.js v2.0 — Pre-Organic Foundation #1: Periodic Table, Bohr Shells, Orbital Boxes & Bonding
+ * subj_periodic.js v2.1 — Pre-Organic Foundation #1: Periodic Table, Bohr Shells, Orbital Boxes & Bonding
  * Registers cleanly via ChemSubjects (order: 10). 100% offline & Paper/Dark theme aware.
- * Upgrades in v2.0:
- *  - Uses central subj_router.js (ChemSubjects) — zero duplicate subject bars
- *  - New Atomic Radius (pm) & Polarizability trend heatmap (explains leaving groups & LDF)
- *  - New Aufbau / Hund Orbital Box Diagram with Cr/Cu exceptions & Carbon sp³ promotion toggle
- *  - Accurate ionic stoichiometry (NaCl, MgCl₂, Al₂O₃, MgO) & 1-tap presets in Electron Transfer Lab
+ * Upgrades in v2.1:
+ *  - Live Paper/Dark theme observer so Bohr, Bonding & Periodic heatmap refresh immediately on theme toggle
+ *  - Proper superscript ion charges (Mg²⁺, Al³⁺, O²⁻) in Electron Transfer Lab
+ *  - Keyboard accessibility (tabindex + Enter/Space) on Periodic Table element cells
  */
 (function (global) {
   'use strict';
 
   function toSub(n) {
     const s = '₀₁₂₃₄₅₆₇₈₉';
+    return String(n).split('').map((c) => s[Number(c)] || c).join('');
+  }
+  function toSup(n) {
+    const s = '⁰¹²³⁴⁵⁶⁷⁸⁹';
     return String(n).split('').map((c) => s[Number(c)] || c).join('');
   }
   function gcd(a, b) { return b ? gcd(b, a % b) : a; }
@@ -136,7 +139,6 @@
       subs.push({ l: o.l, b: o.b, e: take });
       rem -= take;
     }
-    // Exact Aufbau exceptions: Cr (24) & Cu (29)
     if (el.z === 24) {
       const s4 = subs.find((x) => x.l === '4s'), d3 = subs.find((x) => x.l === '3d');
       if (s4 && d3) { s4.e = 1; d3.e = 5; d3.highlight = true; }
@@ -243,8 +245,8 @@
       const nDonor = gain / g;
       const nAcc = lose / g;
       const formula = `${donor.sym}${nDonor > 1 ? toSub(nDonor) : ''}${acc.sym}${nAcc > 1 ? toSub(nAcc) : ''}`;
-      const catLbl = `${donor.sym}${lose > 1 ? lose : ''}⁺`;
-      const anLbl = `${acc.sym}${gain > 1 ? gain : ''}⁻`;
+      const catLbl = `${donor.sym}${lose > 1 ? toSup(lose) : ''}⁺`;
+      const anLbl = `${acc.sym}${gain > 1 ? toSup(gain) : ''}⁻`;
 
       return {
         type: `Ionic Bond → ${formula} (ΔEN = ${dEN.toFixed(2)})`,
@@ -310,7 +312,7 @@
           extraStyle = `background:rgba(56,189,248,${alpha.toFixed(2)});border-color:rgba(56,189,248,0.75);`;
         }
         return `<div class="pt-cell ${pState.trend === 'family' ? 'fam-' + e.fam : ''} ${e.z === sel.z ? 'selected' : ''}"
-          style="grid-row:${e.r};grid-column:${e.c};${extraStyle}" data-z="${e.z}">
+          style="grid-row:${e.r};grid-column:${e.c};${extraStyle}" data-z="${e.z}" tabindex="0" role="button" aria-label="${e.name} (${e.sym})">
           <span class="pt-num">${e.z}</span>
           <span class="pt-sym">${e.sym}</span>
           <span class="pt-sub">${subVal}</span>
@@ -368,7 +370,7 @@
             <span class="hint-text">Quick Pick:</span>
             ${quickEls.map((qz) => {
               const qe = elByZ(qz);
-              return `<button type="button" class="btn xs ${qz === sel.z ? 'active' : ''}" data-z="${qz}">${qe.sym}${qz===24||qz===29?' ★':''}</button>`;
+              return `<button type="button" class="btn xs ${qz === sel.z ? 'active' : ''}" data-z="${qz}">${qe.sym}${qz === 24 || qz === 29 ? ' ★' : ''}</button>`;
             }).join('')}
           </div>
           ${sel.z === 6 ? `
@@ -395,7 +397,7 @@
             <span class="fg-pill">${res.badge}</span>
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            ${pairs.map(([lbl, za, zb]) => `<button type="button" class="btn xs ${elA.z===za&&elB.z===zb?'active':''}" data-bpair="${za}:${zb}">${lbl}</button>`).join('')}
+            ${pairs.map(([lbl, za, zb]) => `<button type="button" class="btn xs ${elA.z === za && elB.z === zb ? 'active' : ''}" data-bpair="${za}:${zb}">${lbl}</button>`).join('')}
           </div>
           <div class="bond-lab-grid">
             <div class="formula-box"><span class="formula-label">Atom A</span><select id="ptBondSelA" class="ctrl-select" style="max-width:none;">${optsA}</select></div>
@@ -463,10 +465,31 @@
       }
     });
 
+    screenEl.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const cell = ev.target.closest('.pt-cell[data-z]');
+      if (!cell) return;
+      ev.preventDefault();
+      pState.selectedZ = Number(cell.dataset.z);
+      if (pState.selectedZ !== 6) pState.carbonPromoted = false;
+      renderPeriodicScreen();
+    });
+
     screenEl.addEventListener('change', (ev) => {
       if (ev.target.id === 'ptBondSelA') { pState.bondA = Number(ev.target.value); renderPeriodicScreen(); }
       else if (ev.target.id === 'ptBondSelB') { pState.bondB = Number(ev.target.value); renderPeriodicScreen(); }
     });
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (screenEl && screenEl.classList.contains('show')) renderPeriodicScreen();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
@@ -474,6 +497,6 @@
 
   global.ChemPeriodic = {
     setSubject: (id) => global.ChemSubjects && global.ChemSubjects.switchTo(id),
-    version: '2.0.0'
+    version: '2.1.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

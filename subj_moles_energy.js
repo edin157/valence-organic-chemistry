@@ -1,17 +1,27 @@
 /**
- * subj_moles_energy.js v2.0 — Pre-Organic Foundation #4: Moles, Limiting Reagent, Energy, Equilibrium & Balancer
+ * subj_moles_energy.js v2.1 — Pre-Organic Foundation #4: Moles, Limiting Reagent, Energy, Equilibrium & Balancer
  * Registers cleanly via ChemSubjects (order: 40). 100% offline & Paper/Dark theme aware.
- * Upgrades in v2.0:
- *  - Wired into central subj_router.js (no setTimeout or manual DOM hiding)
- *  - In-place DOM updates on input/range events (mobile keyboards & sliders never lose focus)
- *  - Accurate forward/reverse Ea & ΔH scaling + Bidirectional Mole↔Mass calculator
- *  - New Limiting Reagent & % Yield lab (Aspirin, Ethyl Acetate, Haber, Ethanol Combustion)
- *  - New Le Chatelier Equilibrium Sandbox (Fischer Esterification & Haber Process)
+ * Upgrades in v2.1:
+ *  - Normalized scientific notation for Avogadro particle count (e.g., 6.02 × 10²⁴ instead of 60.22 × 10²³)
+ *  - Live Paper/Dark theme observer so Energy Profile & Le Chatelier SVGs refresh immediately on theme toggle
+ *  - In-place Catalyst button update without full subtab DOM rebuild
  */
 (function (global) {
   'use strict';
 
   function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); return b ? gcd(b, a % b) : a; }
+
+  function toSup(str) {
+    const map = { '0':'⁰', '1':'¹', '2':'²', '3':'³', '4':'⁴', '5':'⁵', '6':'⁶', '7':'⁷', '8':'⁸', '9':'⁹', '-':'⁻', '+':'' };
+    return String(str).split('').map((c) => map[c] ?? c).join('');
+  }
+
+  function formatParticles(moles) {
+    const val = Math.max(0, Number(moles) || 0) * 6.02214076e23;
+    if (val === 0) return '0';
+    const [mant, exp] = val.toExponential(2).split('e');
+    return `${mant} × 10${toSup(Number(exp))}`;
+  }
 
   const EQ_BANK = [
     { name:'Methane Combustion', reactants:[{f:'CH₄', c:{C:1,H:4}}, {f:'O₂', c:{O:2}}], products:[{f:'CO₂', c:{C:1,O:2}}, {f:'H₂O', c:{H:2,O:1}}], ans:[1,2,1,2] },
@@ -112,7 +122,7 @@
     const vEl = screenEl.querySelector('#meVolOut');
     const dEl = screenEl.querySelector('#meDilOut');
     if (gEl) gEl.textContent = `${(mState.moles * mState.mw).toFixed(2)} g`;
-    if (pEl) pEl.textContent = `${(mState.moles * 6.022).toFixed(2)} × 10²³`;
+    if (pEl) pEl.textContent = formatParticles(mState.moles);
     if (vEl) vEl.textContent = `${(mState.moles * 22.41).toFixed(2)} L`;
     if (dEl) {
       if (mState.v2 < mState.v1) {
@@ -194,26 +204,20 @@
       <text x="14" y="102" transform="rotate(-90 14 102)" text-anchor="middle" fill="${txt}" font-size="10.5" font-weight="700">Potential Energy (kJ)</text>
       <text x="200" y="203" text-anchor="middle" fill="${txt}" font-size="10.5" font-weight="700">Reaction Coordinate →</text>
 
-      <!-- Reactant & Product reference levels -->
       <line x1="42" y1="${yR.toFixed(1)}" x2="115" y2="${yR.toFixed(1)}" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
       <line x1="265" y1="${yP.toFixed(1)}" x2="350" y2="${yP.toFixed(1)}" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
       <line x1="115" y1="${yR.toFixed(1)}" x2="265" y2="${yR.toFixed(1)}" stroke="rgba(148,163,184,0.38)" stroke-dasharray="4 4"/>
 
-      <!-- Uncatalyzed Curve -->
       <path d="M 115 ${yR.toFixed(1)} C 155 ${yR.toFixed(1)}, 158 ${yPk.toFixed(1)}, 190 ${yPk.toFixed(1)} C 222 ${yPk.toFixed(1)}, 225 ${yP.toFixed(1)}, 265 ${yP.toFixed(1)}"
             fill="none" stroke="#f97316" stroke-width="${mState.catalyst ? 2 : 3.2}" stroke-dasharray="${mState.catalyst ? '5 4' : 'none'}"/>
 
-      <!-- Catalyzed Curve -->
       ${mState.catalyst ? `<path d="M 115 ${yR.toFixed(1)} C 155 ${yR.toFixed(1)}, 158 ${yCat.toFixed(1)}, 190 ${yCat.toFixed(1)} C 222 ${yCat.toFixed(1)}, 225 ${yP.toFixed(1)}, 265 ${yP.toFixed(1)}" fill="none" stroke="#a855f7" stroke-width="3.2"/>` : ''}
 
-      <!-- Ea(fwd) vertical marker -->
       <line x1="190" y1="${yR.toFixed(1)}" x2="190" y2="${(mState.catalyst ? yCat : yPk).toFixed(1)}" stroke="${mState.catalyst ? '#c084fc' : '#fb923c'}" stroke-width="1.8" stroke-dasharray="3 3"/>
 
-      <!-- ΔH Arrow -->
       <line x1="255" y1="${yR.toFixed(1)}" x2="255" y2="${yP.toFixed(1)}" stroke="${isExo ? '#ef4444' : '#38bdf8'}" stroke-width="2.5"/>
       <text x="262" y="${((yR + yP) / 2 + 4).toFixed(1)}" fill="${isExo ? '#f87171' : '#38bdf8'}" font-size="11" font-weight="800">ΔH = ${dH > 0 ? '+' : ''}${dH} kJ</text>
 
-      <!-- Peak & Axis Labels -->
       <text x="190" y="${Math.max(13, (mState.catalyst ? yCat : yPk) - 6).toFixed(1)}" text-anchor="middle" fill="${mState.catalyst ? '#c084fc' : '#fb923c'}" font-size="10.5" font-weight="800">
         Eₐ(fwd) = ${eaFwd} kJ | Eₐ(rev) = ${eaRev} kJ
       </text>
@@ -233,6 +237,11 @@
     if (lR) lR.textContent = `Reactants Energy: ${mState.eReact} kJ`;
     if (lP) lP.textContent = `Products Energy: ${mState.eProd} kJ`;
     if (lA) lA.textContent = `Transition State Barrier: +${mState.eaBarrier} kJ`;
+    const catBtn = screenEl.querySelector('#meCatBtn');
+    if (catBtn) {
+      catBtn.className = `btn sm ${mState.catalyst ? 'purple active' : ''}`;
+      catBtn.textContent = `⚙️ ${mState.catalyst ? 'Catalyst ON (Lower Eₐ!)' : 'Add Catalyst'}`;
+    }
   }
 
   function renderLeChatelierSVG(dir) {
@@ -288,7 +297,7 @@
           </div>
           <div class="math-grid">
             <div class="stat-tile"><span class="stat-k">Mass (g)</span><span class="stat-v ok" id="meMassOut">${(mState.moles * mState.mw).toFixed(2)} g</span></div>
-            <div class="stat-tile"><span class="stat-k">Particles (N = n·Nₐ)</span><span class="stat-v" id="mePartOut">${(mState.moles * 6.022).toFixed(2)} × 10²³</span></div>
+            <div class="stat-tile"><span class="stat-k">Particles (N = n·Nₐ)</span><span class="stat-v" id="mePartOut">${formatParticles(mState.moles)}</span></div>
             <div class="stat-tile"><span class="stat-k">Gas Vol (0°C, 1 atm)</span><span class="stat-v" id="meVolOut">${(mState.moles * 22.41).toFixed(2)} L</span></div>
           </div>
         </div>
@@ -469,7 +478,7 @@
       }
       const openBtn = ev.target.closest('[data-meopen]');
       if (openBtn && global.ChemSubjects) { global.ChemSubjects.openInOrganicBuilder(openBtn.dataset.meopen); return; }
-      if (ev.target.id === 'meCatBtn') { mState.catalyst = !mState.catalyst; renderMolesScreen(); return; }
+      if (ev.target.id === 'meCatBtn') { mState.catalyst = !mState.catalyst; updateEnergyOutputs(); return; }
       const sysBtn = ev.target.closest('[data-eqsys]');
       if (sysBtn) { mState.eqSys = sysBtn.dataset.eqsys; mState.eqStress = 'none'; renderMolesScreen(); return; }
       const strBtn = ev.target.closest('[data-eqstress]');
@@ -518,10 +527,21 @@
         updateEnergyOutputs();
       }
     });
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let lastPaper = document.body.classList.contains('paper-theme');
+      new MutationObserver(() => {
+        const nowPaper = document.body.classList.contains('paper-theme');
+        if (nowPaper !== lastPaper) {
+          lastPaper = nowPaper;
+          if (screenEl && screenEl.classList.contains('show')) renderMolesScreen();
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  global.ChemMolesEnergy = { version: '2.0.0' };
+  global.ChemMolesEnergy = { version: '2.1.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

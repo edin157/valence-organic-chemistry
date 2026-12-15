@@ -1,4 +1,4 @@
-/* styles_mobile.css v1.0 — Dedicated Mobile Declutter, Bottom Nav & Docked Quiz Pads */
+/* styles_mobile.css v1.1 — Dedicated Mobile Declutter, Bottom Nav & Docked Quiz Pads */
 
 /* Dismissible In-App Browser Banner (Messenger / LINE / IG) */
 .inapp-banner {
@@ -14,6 +14,11 @@ body.paper-theme .inapp-banner { background: #fef3c7; color: #92400e; border-col
   .app-shell {
     padding-bottom: calc(74px + env(safe-area-inset-bottom)) !important;
     gap: 6px;
+  }
+
+  /* Prevent background page bounce when scrolling shelves or modals */
+  .modal-card, .alch-shelf-grid, .dex-grid, .qs-tut-list {
+    overscroll-behavior: contain;
   }
 
   /* Slim Topbar: Hide the 4 developer pills on phones to reclaim vertical space */
@@ -32,8 +37,14 @@ body.paper-theme .inapp-banner { background: #fef3c7; color: #92400e; border-col
     padding: 5px 5px calc(6px + env(safe-area-inset-bottom)) !important;
     gap: 4px !important;
     border-left: none !important; border-right: none !important; border-bottom: none !important;
+    background: rgba(15, 23, 42, 0.94) !important;
     box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.45) !important;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  body.paper-theme .mode-tabs {
+    background: rgba(241, 245, 249, 0.95) !important;
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.14) !important;
   }
   .mode-tray-label { display: none !important; }
   .mode-tabs [data-mode] {
@@ -56,10 +67,15 @@ body.paper-theme .inapp-banner { background: #fef3c7; color: #92400e; border-col
 
   /* Compact Subbar & Quiz Header so the Question + Drawing Pad stay in view */
   .subbar { padding: 6px 8px; gap: 5px; }
-  .qs-action-bar { display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: 5px; padding: 6px 8px; }
-  .qs-action-bar > .btn { width: auto !important; flex: 0 0 auto; padding: 5px 8px; font-size: 11px; min-height: 32px; }
-  .qs-center-meta { flex: 1; order: 0 !important; gap: 4px; }
-  .qs-center-meta .btn { padding: 4px 7px; font-size: 10.5px; }
+  .qs-action-bar {
+    display: flex !important; flex-wrap: nowrap !important; align-items: center;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    gap: 5px; padding: 6px 8px;
+  }
+  .qs-action-bar::-webkit-scrollbar { display: none; }
+  .qs-action-bar > .btn { width: auto !important; flex: 0 0 auto; padding: 5px 8px; font-size: 11px; min-height: 32px; white-space: nowrap; }
+  .qs-center-meta { flex: 1 0 auto; order: 0 !important; gap: 4px; flex-wrap: nowrap; }
+  .qs-center-meta .btn { padding: 4px 7px; font-size: 10.5px; white-space: nowrap; }
 
   .qs-top { padding: 8px 10px; gap: 6px; }
   .qs-bottom { padding: 8px 10px; gap: 7px; }
@@ -89,4 +105,13 @@ body.paper-theme .inapp-banner { background: #fef3c7; color: #92400e; border-col
     border-radius: 0 0 9px 9px; border-left: none; border-right: none; border-bottom: none;
     box-shadow: none; padding: 7px 6px;
   }
+  .lew-inline.show #qLewInput {
+    flex: 1 1 120px; width: auto; font-size: 16px;
+  }
+}
+
+/* Compact bottom nav on short landscape phones */
+@media (max-width: 720px) and (max-height: 480px) {
+  .mode-tabs [data-mode] { min-height: 36px !important; font-size: 9.5px !important; }
+  .app-shell { padding-bottom: calc(56px + env(safe-area-inset-bottom)) !important; }
 }

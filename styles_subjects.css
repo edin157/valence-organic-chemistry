@@ -1,4 +1,4 @@
-/* styles_subjects.css v1.0 — Subject Switcher & General Chemistry Modules (Dark + Paper Theme) */
+/* styles_subjects.css v1.1 — Subject Switcher & Pre-Organic / General Chemistry Modules (Dark + Paper Theme) */
 
 .subject-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -9,9 +9,11 @@
 .subj-btn {
   background: var(--panel-deep); border: 1.5px solid var(--ui-border); color: var(--text);
   padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 5px; transition: all 0.16s ease;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.1s ease;
 }
 .subj-btn:hover { border-color: var(--ui-border-strong); }
+.subj-btn:active { transform: scale(0.97); }
 .subj-btn.active {
   background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; color: #ffffff !important;
   box-shadow: 0 2px 10px rgba(2, 132, 199, 0.4);
@@ -24,13 +26,17 @@ body.paper-theme .subj-btn.active { background: linear-gradient(135deg, #0284c7,
 .genchem-screen { display: none; flex-direction: column; gap: 10px; }
 .genchem-screen.show { display: flex; }
 
-.pt-subtabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius); padding: 8px 10px; }
+.pt-subtabs {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius); padding: 8px 10px;
+}
 .pt-tab-group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 
 /* Periodic Table Grid (Horizontal scroll on phones so cells stay tappable) */
 .pt-scroll {
-  overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px;
-  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius); padding: 10px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  background: var(--panel); border: 1.5px solid var(--ui-border); border-radius: var(--radius);
+  padding: 10px 10px 8px;
 }
 .pt-grid {
   display: grid; grid-template-columns: repeat(18, minmax(40px, 1fr));
@@ -44,6 +50,8 @@ body.paper-theme .subj-btn.active { background: linear-gradient(135deg, #0284c7,
   user-select: none; position: relative;
 }
 .pt-cell:hover { transform: translateY(-2px); z-index: 2; border-color: #ffffff; }
+body.paper-theme .pt-cell:hover { border-color: #0f172a; }
+.pt-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 3; }
 .pt-cell.selected { border: 2px solid #fbbf24 !important; box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.38); transform: scale(1.06); z-index: 3; }
 .pt-num { font-size: 8.5px; font-weight: 700; opacity: 0.8; align-self: flex-start; padding-left: 2px; line-height: 1; }
 .pt-sym { font-size: 14px; font-weight: 900; line-height: 1; }
@@ -58,6 +66,8 @@ body.paper-theme .subj-btn.active { background: linear-gradient(135deg, #0284c7,
 .fam-nonmetal  { background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.65); }
 .fam-halogen   { background: rgba(6, 182, 212, 0.22);  border-color: rgba(34, 211, 238, 0.65); }
 .fam-noble     { background: rgba(99, 102, 241, 0.24); border-color: rgba(129, 140, 248, 0.68); }
+.fam-lanth     { background: rgba(236, 72, 153, 0.20); border-color: rgba(244, 114, 182, 0.62); }
+.fam-actin     { background: rgba(244, 63, 94, 0.20);  border-color: rgba(251, 113, 133, 0.62); }
 
 body.paper-theme .pt-cell { color: #0f172a; }
 body.paper-theme .fam-alkali    { background: #fee2e2; border-color: #ef4444; }
@@ -68,6 +78,8 @@ body.paper-theme .fam-metalloid { background: #ccfbf1; border-color: #0d9488; }
 body.paper-theme .fam-nonmetal  { background: #d1fae5; border-color: #059669; }
 body.paper-theme .fam-halogen   { background: #cffafe; border-color: #0891b2; }
 body.paper-theme .fam-noble     { background: #e0e7ff; border-color: #4f46e5; }
+body.paper-theme .fam-lanth     { background: #fce7f3; border-color: #db2777; }
+body.paper-theme .fam-actin     { background: #ffe4e6; border-color: #e11d48; }
 
 /* Element Inspector + Bohr Atom Card */
 .pt-detail-grid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 10px; align-items: stretch; }
@@ -99,3 +111,17 @@ body.paper-theme .fam-noble     { background: #e0e7ff; border-color: #4f46e5; }
   padding: 12px; display: flex; flex-direction: column; gap: 8px;
 }
 .bond-visual-svg { width: 100%; height: 145px; display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bohr-orbit-grp { animation: none !important; }
+}
+
+@media (max-width: 720px) {
+  .subject-bar { padding: 6px 8px; gap: 6px; }
+  .subject-pills {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; width: 100%; padding-bottom: 1px;
+  }
+  .subject-pills::-webkit-scrollbar { display: none; }
+  .subj-btn { flex: 0 0 auto; padding: 5px 10px; font-size: 11.5px; }
+}
