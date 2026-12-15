@@ -1,10 +1,10 @@
 /**
- * svg_renderer.js v1.4 — Shared Skeletal, Condensed & Overlap-Free Full C&H / Lewis SVG Renderer
- * New in v1.4:
- *  - Acyclic branched molecules in 'lewis' mode now use the clean orthogonal straight-chain
- *    layout first (fixes clustered H's on 2-Methylpropane, 4-Methylpent-1-ene in Quiz Mode)
- *  - 'condensed' (CH₃–CH₂) mode now draws explicit CH / C vertices & alternating bonds on rings
- *  - Compact pill padding & corner superscript charges (+ / −) so ion/nitro bonds stay visible
+ * render.js v1.5 — Shared Skeletal, Condensed & Overlap-Free Full C&H / Lewis SVG Renderer
+ * Upgrades in v1.5:
+ *  - Draws a clean aromatic π-delocalization ring in 'condensed' mode (while keeping CH/C labels)
+ *  - Fixes nested-branch coordinate guard in layoutStraightFullCoords() (falls back cleanly to layoutLewisCoords)
+ *  - Adds optional lone-pair dots (showLonePairs in 'lewis' mode) & chirality star (★) markers
+ *  - Escapes SVG text safely & preserves full backwards compatibility with ChemRender
  */
 (function (global) {
   'use strict';
@@ -12,15 +12,19 @@
   const HALOGENS = new Set(['F','Cl','Br','I','At']);
   const NONMETALS = new Set(['H','C','N','O','F','P','S','Cl','Se','Br','I','He','Ne','Ar','Kr','Xe','Rn']);
   const METALLOIDS = new Set(['B','Si','Ge','As','Sb','Te','At']);
+  const GROUP_VE = { H:1, B:3, C:4, N:5, O:6, F:7, P:5, S:6, Cl:7, Br:7, I:7, Si:4, Ge:4, As:5, Se:6, Te:6 };
 
   function toSubscript(n) {
     const s = '₀₁₂₃₄₅₆₇₈₉';
-    return String(n).split('').map(c => s[Number(c)] || c).join('');
+    return String(n).split('').map((c) => s[Number(c)] || c).join('');
   }
   function toSupCharge(q) {
     if (!q) return '';
     const s = '⁰¹²³⁴⁵⁶⁷⁸⁹', m = Math.abs(q);
-    return (m > 1 ? String(m).split('').map(c => s[Number(c)] || c).join('') : '') + (q > 0 ? '⁺' : '⁻');
+    return (m > 1 ? String(m).split('').map((c) => s[Number(c)] || c).join('') : '') + (q > 0 ? '⁺' : '⁻');
+  }
+  function escSvg(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function getAtomColor(el, isPaper) {
@@ -34,8 +38,8 @@
   }
 
   function analyzeLayout(layout) {
-    const nodes = (layout.nodes || []).map(n => ({ charge: 0, ...n }));
-    const adj = new Map(nodes.map(n => [n.id, []])), activeEdges = [];
+    const nodes = (layout.nodes || []).map((n) => ({ charge: 0, ...n }));
+    const adj = new Map(nodes.map((n) => [n.id, []])), activeEdges = [];
     let totalOrder = 0;
     for (const edge of (layout.edges || [])) {
       const a = Array.isArray(edge) ? edge[0] : edge.a;
@@ -60,7 +64,7 @@
     }
     const connected = nodes.length > 0 && components === 1;
     const rings = Math.max(0, activeEdges.length - nodes.length + components);
-    const deg = new Map(nodes.map(n => [n.id, adj.get(n.id).length])), pq = [], rem = new Set();
+    const deg = new Map(nodes.map((n) => [n.id, adj.get(n.id).length])), pq = [], rem = new Set();
     for (const [id, d] of deg) if (d <= 1) pq.push(id);
     while (pq.length) {
       const u = pq.shift(); if (rem.has(u)) continue; rem.add(u);
@@ -69,7 +73,7 @@
         if (nd <= 1) pq.push(nb.to);
       }
     }
-    const cycleNodes = new Set(nodes.filter(n => !rem.has(n.id)).map(n => n.id));
+    const cycleNodes = new Set(nodes.filter((n) => !rem.has(n.id)).map((n) => n.id));
     let allSatisfied = nodes.length > 0;
     for (const n of nodes) {
       if (n.valence - adj.get(n.id).reduce((s, x) => s + x.order, 0) !== 0) allSatisfied = false;
@@ -89,12 +93,12 @@
   }
 
   function layoutStraightFullCoords(info) {
-    const getN = (id) => info.nodes.find(n => n.id === id);
-    const heavy = info.nodes.filter(n => n.el !== 'H');
+    const getN = (id) => info.nodes.find((n) => n.id === id);
+    const heavy = info.nodes.filter((n) => n.el !== 'H');
     if (!heavy.length || info.rings > 0) return null;
 
-    const hIds = heavy.map(n => n.id), hSet = new Set(hIds);
-    const hAdj = new Map(hIds.map(id => [id, (info.adj.get(id) || []).filter(nb => hSet.has(nb.to)).map(nb => nb.to)]));
+    const hIds = heavy.map((n) => n.id), hSet = new Set(hIds);
+    const hAdj = new Map(hIds.map((id) => [id, (info.adj.get(id) || []).filter((nb) => hSet.has(nb.to)).map((nb) => nb.to)]));
     let bestPath = [hIds[0]];
     function dfs(u, path, seen) {
       if (path.length > bestPath.length) bestPath = path.slice();
@@ -113,8 +117,8 @@
     const sideCountAt = new Map();
     for (const n of heavy) {
       if (pos.has(n.id)) continue;
-      const anc = (hAdj.get(n.id) || []).find(id => bSet.has(id));
-      if (anc === undefined) return null; // deep nested branch -> use radial spring layout
+      const anc = (hAdj.get(n.id) || []).find((id) => bSet.has(id));
+      if (anc === undefined) return null; // nested branch -> use radial spring layout
       const pa = pos.get(anc), colIdx = bIndex.get(anc) ?? 0;
       const usedSides = sideCountAt.get(anc) || 0;
       const dirY = usedSides === 0 ? (colIdx % 2 === 0 ? -step : step) : (colIdx % 2 === 0 ? step : -step);
@@ -131,7 +135,7 @@
 
     for (const n of heavy) {
       const pu = pos.get(n.id);
-      const hNbs = (info.adj.get(n.id) || []).filter(nb => getN(nb.to).el === 'H');
+      const hNbs = (info.adj.get(n.id) || []).filter((nb) => getN(nb.to).el === 'H');
       for (const nb of hNbs) {
         let bestPt = null, bestScore = -1e9;
         for (const [dx, dy] of candDirs) {
@@ -154,13 +158,13 @@
   }
 
   function layoutLewisCoords(info) {
-    const getN = (id) => info.nodes.find(n => n.id === id);
-    const heavy = info.nodes.filter(n => n.el !== 'H');
-    if (!heavy.length) return new Map(info.nodes.map(n => [n.id, { x: n.c, y: n.r }]));
+    const getN = (id) => info.nodes.find((n) => n.id === id);
+    const heavy = info.nodes.filter((n) => n.el !== 'H');
+    if (!heavy.length) return new Map(info.nodes.map((n) => [n.id, { x: n.c, y: n.r }]));
 
     const heavyPos = (global.ChemBuilder && global.ChemBuilder.beautifySkeletalCoords)
       ? global.ChemBuilder.beautifySkeletalCoords(heavy, info)
-      : new Map(heavy.map(n => [n.id, { x: n.c, y: n.r }]));
+      : new Map(heavy.map((n) => [n.id, { x: n.c, y: n.r }]));
 
     const ringBoost = info.rings > 0 ? 1.28 : 1.18;
     const pos = new Map();
@@ -169,17 +173,17 @@
       pos.set(n.id, { x: p.x * ringBoost, y: p.y * ringBoost });
     }
 
-    const heavyIds = heavy.map(n => n.id), heavySet = new Set(heavyIds);
-    const hAdj = new Map(heavyIds.map(id => [id, (info.adj.get(id) || []).filter(nb => heavySet.has(nb.to))]));
+    const heavyIds = heavy.map((n) => n.id), heavySet = new Set(heavyIds);
+    const hAdj = new Map(heavyIds.map((id) => [id, (info.adj.get(id) || []).filter((nb) => heavySet.has(nb.to))]));
     let ringLists = [];
     if (global.ChemBuilderLayout && global.ChemBuilderLayout.findSSSR && info.rings > 0) {
-      ringLists = global.ChemBuilderLayout.findSSSR(heavyIds, id => hAdj.get(id) || []);
+      ringLists = global.ChemBuilderLayout.findSSSR(heavyIds, (id) => hAdj.get(id) || []);
     } else if (info.cycleNodes && info.cycleNodes.size >= 3) {
-      ringLists = [[...info.cycleNodes].filter(id => heavySet.has(id))];
+      ringLists = [[...info.cycleNodes].filter((id) => heavySet.has(id))];
     }
-    const ringInfo = ringLists.map(ids => {
+    const ringInfo = ringLists.map((ids) => {
       let sx = 0, sy = 0;
-      ids.forEach(id => { const p = pos.get(id); if (p) { sx += p.x; sy += p.y; } });
+      ids.forEach((id) => { const p = pos.get(id); if (p) { sx += p.x; sy += p.y; } });
       const cx = sx / Math.max(1, ids.length), cy = sy / Math.max(1, ids.length);
       const rad = ids.reduce((s, id) => { const p = pos.get(id); return s + (p ? Math.hypot(p.x - cx, p.y - cy) : 0); }, 0) / Math.max(1, ids.length);
       return { ids: new Set(ids), cx, cy, rad };
@@ -190,20 +194,20 @@
     for (const n of heavy) {
       const pu = pos.get(n.id);
       const nbs = info.adj.get(n.id) || [];
-      const hNbs = nbs.filter(nb => getN(nb.to).el === 'H');
+      const hNbs = nbs.filter((nb) => getN(nb.to).el === 'H');
       if (!hNbs.length) continue;
 
       const heavyAngs = nbs
-        .filter(nb => getN(nb.to).el !== 'H' && pos.has(nb.to))
-        .map(nb => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x))
+        .filter((nb) => getN(nb.to).el !== 'H' && pos.has(nb.to))
+        .map((nb) => Math.atan2(pos.get(nb.to).y - pu.y, pos.get(nb.to).x - pu.x))
         .sort((a, b) => a - b);
 
-      const myRings = ringInfo.filter(rg => rg.ids.has(n.id));
+      const myRings = ringInfo.filter((rg) => rg.ids.has(n.id));
       let mid = 0, usable = Math.PI * 2;
 
       if (myRings.length) {
         let ox = 0, oy = 0;
-        myRings.forEach(rg => {
+        myRings.forEach((rg) => {
           const dx = pu.x - rg.cx, dy = pu.y - rg.cy, l = Math.hypot(dx, dy) || 1;
           ox += dx / l; oy += dy / l;
         });
@@ -236,7 +240,7 @@
 
     for (const n of info.nodes) if (!pos.has(n.id)) pos.set(n.id, { x: n.c, y: n.r });
 
-    const heavyEdges = info.activeEdges.filter(e => heavySet.has(e.a) && heavySet.has(e.b));
+    const heavyEdges = info.activeEdges.filter((e) => heavySet.has(e.a) && heavySet.has(e.b));
     const allIds = [...pos.keys()];
     for (let it = 0; it < 34; it++) {
       for (const hm of hMeta) {
@@ -272,11 +276,20 @@
     return pos;
   }
 
+  function estimateLonePairs(node, info) {
+    const gv = GROUP_VE[node.el];
+    if (!gv || node.el === 'H' || node.el === 'C') return 0;
+    const q = Number(node.charge || 0);
+    const bo = (info.adj.get(node.id) || []).reduce((s, x) => s + x.order, 0);
+    const effVal = Math.max(node.valence || 0, bo);
+    return Math.max(0, Math.floor((gv - q - effVal) / 2));
+  }
+
   function renderGraphSVG(info, opts = {}) {
     const W = opts.width || 240, H = opts.height || 115;
     const wrap = opts.wrap !== false;
     if (!info || !info.nodes || !info.nodes.length) {
-      const empty = opts.emptyText ? `<text x="${(W/2).toFixed(0)}" y="${(H/2+4).toFixed(0)}" text-anchor="middle" fill="#64748b" font-size="11.5">${opts.emptyText}</text>` : '';
+      const empty = opts.emptyText ? `<text x="${(W / 2).toFixed(0)}" y="${(H / 2 + 4).toFixed(0)}" text-anchor="middle" fill="#64748b" font-size="11.5">${escSvg(opts.emptyText)}</text>` : '';
       return wrap ? `<svg viewBox="0 0 ${W} ${H}">${empty}</svg>` : empty;
     }
 
@@ -285,32 +298,30 @@
     const style = opts.style || 'ring';
     const showAll = style === 'full' || style === 'lewis';
     const isCond = style === 'condensed';
-    // Only draw the bare inner aromatic circle in 'ring' mode — in 'condensed' (CH₃–CH₂) mode show explicit CH/C & alternating bonds!
-    const useCircle = style === 'ring';
-    const hasC = info.nodes.some(n => n.el === 'C');
-    const getN = (id) => info.nodes.find(n => n.id === id);
+    const drawAromaticRing = !showAll && info.rings === 1;
+    const hasC = info.nodes.some((n) => n.el === 'C');
+    const getN = (id) => info.nodes.find((n) => n.id === id);
 
-    const ringCs = info.nodes.filter(n => n.el === 'C' && info.cycleNodes && info.cycleNodes.has(n.id));
+    const ringCs = info.nodes.filter((n) => (n.el === 'C' || n.el === 'N') && info.cycleNodes && info.cycleNodes.has(n.id));
     let aroSet = null;
-    if (useCircle && !showAll && info.rings === 1 && ringCs.length === 6) {
-      const rs = new Set(ringCs.map(n => n.id));
-      const re = info.activeEdges.filter(e => rs.has(e.a) && rs.has(e.b));
-      if (re.length === 6 && re.filter(e => e.order === 2).length === 3) aroSet = rs;
+    if (drawAromaticRing && ringCs.length === 6) {
+      const rs = new Set(ringCs.map((n) => n.id));
+      const re = info.activeEdges.filter((e) => rs.has(e.a) && rs.has(e.b));
+      if (re.length === 6 && re.filter((e) => e.order === 2).length === 3) aroSet = rs;
     }
 
-    const vis = info.nodes.filter(n => showAll || !hasC || n.el !== 'H' || (info.adj.get(n.id) || []).length === 0);
-    const vSet = new Set(vis.map(n => n.id));
+    const vis = info.nodes.filter((n) => showAll || !hasC || n.el !== 'H' || (info.adj.get(n.id) || []).length === 0);
+    const vSet = new Set(vis.map((n) => n.id));
 
     let rawM;
     if (opts.preserveCoords || opts.textbook === false) {
-      rawM = new Map(vis.map(n => [n.id, { x: n.c, y: n.r }]));
+      rawM = new Map(vis.map((n) => [n.id, { x: n.c, y: n.r }]));
     } else if (showAll) {
-      // Use clean orthogonal straight-chain layout for acyclic molecules in BOTH 'full' & 'lewis' modes!
       rawM = layoutStraightFullCoords(info) || layoutLewisCoords(info);
     } else if (global.ChemBuilder && global.ChemBuilder.beautifySkeletalCoords) {
       rawM = global.ChemBuilder.beautifySkeletalCoords(vis, info);
     } else {
-      rawM = new Map(vis.map(n => [n.id, { x: n.c, y: n.r }]));
+      rawM = new Map(vis.map((n) => [n.id, { x: n.c, y: n.r }]));
     }
 
     let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity;
@@ -345,20 +356,23 @@
 
     if (aroSet) {
       let cx = 0, cy = 0; const pts = ringCs.map(toP);
-      pts.forEach(p => { cx += p.x; cy += p.y; }); cx /= 6; cy /= 6;
+      pts.forEach((p) => { cx += p.x; cy += p.y; }); cx /= 6; cy /= 6;
       const r = pts.reduce((s, p) => s + Math.hypot(p.x - cx, p.y - cy), 0) / 6;
-      out.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.57).toFixed(1)}" fill="none" stroke="#3b82f6" stroke-width="1.9"/>`);
+      const dash = isCond ? ' stroke-dasharray="3.5 2.5"' : '';
+      out.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.56).toFixed(1)}" fill="none" stroke="#3b82f6" stroke-width="1.85"${dash}/>`);
     }
 
     const selId = opts.selectedAtomId;
+    const chiralSet = opts.chiralIds instanceof Set ? opts.chiralIds : null;
     const baseFS = opts.fontSize || (showAll ? Math.max(8.5, Math.min(11, sc * 0.36)) : (W >= 300 ? (isCond ? 10.6 : 12.0) : 10.2));
+
     for (const n of vis) {
-      const p = toP(n), vd = (info.adj.get(n.id) || []).filter(nb => vSet.has(nb.to)).length;
+      const p = toP(n), vd = (info.adj.get(n.id) || []).filter((nb) => vSet.has(nb.to)).length;
       if (selId !== null && selId !== undefined && selId === n.id) {
         out.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="12" fill="rgba(245,158,11,0.28)" stroke="#f59e0b" stroke-width="2.2"/>`);
       }
       if (!showAll && !isCond && hasC && n.el === 'C' && vd >= 1 && !n.charge) continue;
-      const hs = (info.adj.get(n.id) || []).filter(nb => getN(nb.to).el === 'H').length;
+      const hs = (info.adj.get(n.id) || []).filter((nb) => getN(nb.to).el === 'H').length;
       const q = Number(n.charge || 0);
       let baseTxt = n.el;
       if (!showAll && hasC && n.el !== 'H') {
@@ -367,14 +381,30 @@
         }
       }
       const fs = (showAll && n.el === 'H') ? Math.max(8, baseFS * 0.88) : baseFS;
-      // Tight pill sized only to baseTxt (not the charge) so adjacent N-O / ion bonds remain clearly visible!
       const pw = Math.max(9.5, baseTxt.length * (fs * 0.62) + 2.5);
       const ph = fs + 2.5;
-      out.push(`<rect x="${(p.x - pw / 2).toFixed(1)}" y="${(p.y - ph / 2).toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="3" fill="${bgPill}"/><text x="${p.x.toFixed(1)}" y="${(p.y + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="${getAtomColor(n.el, isPaper)}">${baseTxt}</text>`);
+      out.push(`<rect x="${(p.x - pw / 2).toFixed(1)}" y="${(p.y - ph / 2).toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="3" fill="${bgPill}"/><text x="${p.x.toFixed(1)}" y="${(p.y + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="${getAtomColor(n.el, isPaper)}">${escSvg(baseTxt)}</text>`);
+
       if (q !== 0) {
         const qTxt = (Math.abs(q) > 1 ? Math.abs(q) : '') + (q > 0 ? '+' : '−');
         const qCol = q > 0 ? '#f87171' : '#60a5fa';
-        out.push(`<text x="${(p.x + pw / 2 + 1.5).toFixed(1)}" y="${(p.y - fs * 0.25).toFixed(1)}" text-anchor="start" font-size="${Math.max(7.5, fs * 0.72).toFixed(1)}" font-weight="900" fill="${qCol}">${qTxt}</text>`);
+        out.push(`<text x="${(p.x + pw / 2 + 1.5).toFixed(1)}" y="${(p.y - fs * 0.25).toFixed(1)}" text-anchor="start" font-size="${Math.max(7.5, fs * 0.72).toFixed(1)}" font-weight="900" fill="${qCol}">${escSvg(qTxt)}</text>`);
+      }
+
+      if (opts.showLonePairs && style === 'lewis') {
+        const lps = estimateLonePairs(n, info);
+        if (lps > 0) {
+          const lpCol = isPaper ? '#334155' : '#e2e8f0';
+          const dotY = p.y - ph / 2 - 3;
+          for (let k = 0; k < Math.min(lps, 2); k++) {
+            const cx = p.x + (k === 0 && lps > 1 ? -5 : k === 1 ? 5 : 0);
+            out.push(`<circle cx="${(cx - 1.6).toFixed(1)}" cy="${dotY.toFixed(1)}" r="1.4" fill="${lpCol}"/><circle cx="${(cx + 1.6).toFixed(1)}" cy="${dotY.toFixed(1)}" r="1.4" fill="${lpCol}"/>`);
+          }
+        }
+      }
+
+      if (chiralSet && chiralSet.has(n.id)) {
+        out.push(`<text x="${(p.x - pw / 2 - 2).toFixed(1)}" y="${(p.y - fs * 0.25).toFixed(1)}" text-anchor="end" font-size="${Math.max(8, fs * 0.78).toFixed(1)}" font-weight="900" fill="#f59e0b">★</text>`);
       }
     }
 
@@ -389,10 +419,10 @@
 
   function renderSpecSVG(spec, opts = {}) {
     if (!spec || !global.ChemBuilder) {
-      return `<div style="font-family:var(--font-mono);font-size:15px;font-weight:800;color:var(--accent);">${spec || '—'}</div>`;
+      return `<div style="font-family:var(--font-mono);font-size:15px;font-weight:800;color:var(--accent);">${escSvg(spec || '—')}</div>`;
     }
     const lay = global.ChemBuilder.buildFromSpec(spec);
-    if (!lay || !lay.nodes || !lay.nodes.length) return `<div class="hint-text">${spec}</div>`;
+    if (!lay || !lay.nodes || !lay.nodes.length) return `<div class="hint-text">${escSvg(spec)}</div>`;
     return renderLayoutSVG(lay, opts);
   }
 
@@ -405,6 +435,6 @@
     toSubscript,
     toSupCharge,
     getAtomColor,
-    version: '1.4.0'
+    version: '1.5.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

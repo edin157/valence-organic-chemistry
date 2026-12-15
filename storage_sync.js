@@ -449,4 +449,4 @@
     setPref: (k, v) => savePatch(d => { d.prefs[k] = v; }),
     version: '1.3.1'
   };
-})(typeof window !== 'undefined' ? window : globalThis);
+})(typeof window !== 'undefined' ? window : globalThis);s
