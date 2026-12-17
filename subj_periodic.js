@@ -1,10 +1,6 @@
 /**
- * subj_periodic.js v2.1 — Pre-Organic Foundation #1: Periodic Table, Bohr Shells, Orbital Boxes & Bonding
+ * subj_periodic.js v3.0 — Complete 118-Element Periodic Table, Bohr Shells, Orbital Boxes & Bonding
  * Registers cleanly via ChemSubjects (order: 10). 100% offline & Paper/Dark theme aware.
- * Upgrades in v2.1:
- *  - Live Paper/Dark theme observer so Bohr, Bonding & Periodic heatmap refresh immediately on theme toggle
- *  - Proper superscript ion charges (Mg²⁺, Al³⁺, O²⁻) in Electron Transfer Lab
- *  - Keyboard accessibility (tabindex + Enter/Space) on Periodic Table element cells
  */
 (function (global) {
   'use strict';
@@ -19,158 +15,163 @@
   }
   function gcd(a, b) { return b ? gcd(b, a % b) : a; }
 
-  // [Z, sym, name, th, row, col, fam, mass, en, radiusPm, shells, cfg, nobleCfg, bondsOrIon, ionQ, note]
-  const ELS = [
-    [1,'H','Hydrogen','ไฮโดรเจน',1,1,'nonmetal',1.008,2.20,53,[1],'1s¹','1s¹','1 bond (H⁺/H⁻)',1,'Lightest element; forms 1 covalent bond (or H⁺ acid proton / H⁻ hydride).'],
-    [2,'He','Helium','ฮีเลียม',1,18,'noble',4.003,null,31,[2],'1s²','1s²','0 (Inert)',0,'Full 1s² duet shell — chemically inert noble gas.'],
-    [3,'Li','Lithium','ลิเทียม',2,1,'alkali',6.94,0.98,167,[2,1],'1s² 2s¹','[He] 2s¹','Li⁺',1,'Loses 1e⁻ easily to form Li⁺; used in batteries & organolithium (RLi) bases.'],
-    [4,'Be','Beryllium','เบริลเลียม',2,2,'alkaline',9.012,1.57,112,[2,2],'1s² 2s²','[He] 2s²','Be²⁺ / 2 bonds',2,'Small Group 2 metal; forms linear sp covalent compounds like BeCl₂.'],
-    [5,'B','Boron','โบรอน',2,13,'metalloid',10.81,2.04,87,[2,3],'1s² 2s² 2p¹','[He] 2s² 2p¹','3 bonds (BH₄⁻)',3,'Electron-deficient Lewis acid (BH₃, BF₃); accepts e⁻ pairs into its empty p-orbital.'],
-    [6,'C','Carbon','คาร์บอน',2,14,'nonmetal',12.011,2.55,67,[2,4],'1s² 2s² 2p²','[He] 2s² 2p²','4 bonds',0,'Backbone of all organic chemistry — promotes 2s→2p to form 4 strong covalent bonds!'],
-    [7,'N','Nitrogen','ไนโตรเจน',2,15,'nonmetal',14.007,3.04,56,[2,5],'1s² 2s² 2p³','[He] 2s² 2p³','3 bonds + 1 LP',-3,'Forms 3 bonds + 1 basic lone pair (amines, amides, pyridine, NH₃) or 4 bonds in NH₄⁺.'],
-    [8,'O','Oxygen','ออกซิเจน',2,16,'nonmetal',15.999,3.44,48,[2,6],'1s² 2s² 2p⁴','[He] 2s² 2p⁴','2 bonds + 2 LP',-2,'Highly electronegative; forms 2 bonds + 2 lone pairs (H₂O, –OH, C=O) and H-bonds.'],
-    [9,'F','Fluorine','ฟลูออรีน',2,17,'halogen',18.998,3.98,42,[2,7],'1s² 2s² 2p⁵','[He] 2s² 2p⁵','1 bond / F⁻',-1,'Highest EN (3.98) & smallest halogen — strongly pulls electrons by induction (CF₃COOH).'],
-    [10,'Ne','Neon','นีออน',2,18,'noble',20.18,null,38,[2,8],'1s² 2s² 2p⁶','[He] 2s² 2p⁶','0 (Inert)',0,'Complete octet (8 valence e⁻); glows bright red-orange in neon signs.'],
-    [11,'Na','Sodium','โซเดียม',3,1,'alkali',22.99,0.93,190,[2,8,1],'1s² 2s² 2p⁶ 3s¹','[Ne] 3s¹','Na⁺',1,'Reactive alkali metal; transfers 1e⁻ to Cl to make table salt (NaCl) & NaOH base.'],
-    [12,'Mg','Magnesium','แมกนีเซียม',3,2,'alkaline',24.305,1.31,145,[2,8,2],'1s² 2s² 2p⁶ 3s²','[Ne] 3s²','Mg²⁺',2,'Loses 2e⁻ → Mg²⁺; central atom in chlorophyll & key to Grignard reagents (RMgBr).'],
-    [13,'Al','Aluminium','อะลูมิเนียม',3,13,'post',26.982,1.61,118,[2,8,3],'1s² 2s² 2p⁶ 3s² 3p¹','[Ne] 3s² 3p¹','Al³⁺',3,'Forms Al³⁺ ions and strong Lewis-acid catalyst AlCl₃ (Friedel–Crafts reactions).'],
-    [14,'Si','Silicon','ซิลิคอน',3,14,'metalloid',28.085,1.90,111,[2,8,4],'1s² 2s² 2p⁶ 3s² 3p²','[Ne] 3s² 3p²','4 bonds',0,'Semiconductor in microchips; forms 4 tetrahedral bonds like carbon (SiH₄, SiO₂).'],
-    [15,'P','Phosphorus','ฟอสฟอรัส',3,15,'nonmetal',30.974,2.19,98,[2,8,5],'1s² 2s² 2p⁶ 3s² 3p³','[Ne] 3s² 3p³','3 or 5 bonds',-3,'Forms 3 bonds (PH₃) or expanded 5 bonds (H₃PO₄, ATP, DNA phosphate backbone).'],
-    [16,'S','Sulfur','กำมะถัน',3,16,'nonmetal',32.06,2.58,88,[2,8,6],'1s² 2s² 2p⁶ 3s² 3p⁴','[Ne] 3s² 3p⁴','2 or 6 bonds',-2,'Larger & more polarizable than O; forms thiols (–SH), H₂S, and expanded H₂SO₄.'],
-    [17,'Cl','Chlorine','คลอรีน',3,17,'halogen',35.45,3.16,79,[2,8,7],'1s² 2s² 2p⁶ 3s² 3p⁵','[Ne] 3s² 3p⁵','1 bond / Cl⁻',-1,'Gains 1e⁻ → Cl⁻ in ionic salts or forms 1 covalent bond (PVC, HCl, haloalkanes).'],
-    [18,'Ar','Argon','อาร์กอน',3,18,'noble',39.948,null,71,[2,8,8],'1s² 2s² 2p⁶ 3s² 3p⁶','[Ne] 3s² 3p⁶','0 (Inert)',0,'Inert noble gas (~0.93% of Earth’s atmosphere); used as an oxygen-free lab blanket.'],
-    [19,'K','Potassium','โพแทสเซียม',4,1,'alkali',39.098,0.82,243,[2,8,8,1],'[Ar] 4s¹','[Ar] 4s¹','K⁺',1,'Essential nerve-signal ion (K⁺) and counter-ion in KMnO₄ & KOH reagents.'],
-    [20,'Ca','Calcium','แคลเซียม',4,2,'alkaline',40.078,1.00,194,[2,8,8,2],'[Ar] 4s²','[Ar] 4s²','Ca²⁺',2,'Loses 2e⁻ → Ca²⁺; builds bones, teeth, and chalk/limestone (CaCO₃).'],
-    [21,'Sc','Scandium','สแกนเดียม',4,3,'trans',44.956,1.36,184,[2,8,9,2],'[Ar] 3d¹ 4s²','[Ar] 3d¹ 4s²','Sc³⁺',3,'First 3d transition metal; loses 4s² + 3d¹ to form colorless Sc³⁺.'],
-    [22,'Ti','Titanium','ไทเทเนียม',4,4,'trans',47.867,1.54,176,[2,8,10,2],'[Ar] 3d² 4s²','[Ar] 3d² 4s²','Ti⁴⁺ / Ti³⁺',4,'Strong, corrosion-resistant metal; TiO₂ is bright white pigment & sunscreen filter.'],
-    [23,'V','Vanadium','วาเนเดียม',4,5,'trans',50.942,1.63,171,[2,8,11,2],'[Ar] 3d³ 4s²','[Ar] 3d³ 4s²','V²⁺ to V⁵⁺',3,'Famous for vivid rainbow oxidation states (+2 violet, +3 green, +4 blue, +5 yellow).'],
-    [24,'Cr','Chromium','โครเมียม',4,6,'trans',51.996,1.66,166,[2,8,13,1],'[Ar] 3d⁵ 4s¹','[Ar] 3d⁵ 4s¹','Cr³⁺ / Cr⁶⁺',3,'Exam exception! Promotes 1 4s e⁻ for a stable half-filled 3d⁵ subshell (6 unpaired e⁻).'],
-    [25,'Mn','Manganese','แมงกานีส',4,7,'trans',54.938,1.55,161,[2,8,13,2],'[Ar] 3d⁵ 4s²','[Ar] 3d⁵ 4s²','Mn²⁺ / Mn⁷⁺',2,'Core metal in purple KMnO₄ (+7) oxidizer used in Baeyer’s alkene test!'],
-    [26,'Fe','Iron','เหล็ก',4,8,'trans',55.845,1.83,156,[2,8,14,2],'[Ar] 3d⁶ 4s²','[Ar] 3d⁶ 4s²','Fe²⁺ / Fe³⁺',3,'Carries O₂ in hemoglobin & catalyzes benzene halogenation (FeCl₃ / FeBr₃).'],
-    [27,'Co','Cobalt','โคบอลต์',4,9,'trans',58.933,1.88,152,[2,8,15,2],'[Ar] 3d⁷ 4s²','[Ar] 3d⁷ 4s²','Co²⁺ / Co³⁺',2,'Found at the center of Vitamin B₁₂ and in lithium-ion battery cathodes.'],
-    [28,'Ni','Nickel','นิกเกิล',4,10,'trans',58.693,1.91,149,[2,8,16,2],'[Ar] 3d⁸ 4s²','[Ar] 3d⁸ 4s²','Ni²⁺',2,'Classic metal catalyst for alkene hydrogenation (C=C + H₂ → C–C).'],
-    [29,'Cu','Copper','ทองแดง',4,11,'trans',63.546,1.90,145,[2,8,18,1],'[Ar] 3d¹⁰ 4s¹','[Ar] 3d¹⁰ 4s¹','Cu⁺ / Cu²⁺',2,'Exam exception! Promotes 1 4s e⁻ for a stable full 3d¹⁰ subshell; used in Benedict’s test.'],
-    [30,'Zn','Zinc','สังกะสี',4,12,'trans',65.38,1.65,142,[2,8,18,2],'[Ar] 3d¹⁰ 4s²','[Ar] 3d¹⁰ 4s²','Zn²⁺',2,'Always forms Zn²⁺ (full 3d¹⁰); used in galvanizing steel & ozonolysis workup (Zn/H₂O).'],
-    [31,'Ga','Gallium','แกลเลียม',4,13,'post',69.723,1.81,136,[2,8,18,3],'[Ar] 3d¹⁰ 4s² 4p¹','[Ar] 3d¹⁰ 4s² 4p¹','Ga³⁺',3,'Soft metal that melts right in your hand (MP 29.8 °C)!'],
-    [32,'Ge','Germanium','เจอร์เมเนียม',4,14,'metalloid',72.63,2.01,125,[2,8,18,4],'[Ar] 3d¹⁰ 4s² 4p²','[Ar] 3d¹⁰ 4s² 4p²','4 bonds',0,'Group 14 metalloid semiconductor used in fiber optics and infrared lenses.'],
-    [33,'As','Arsenic','สารหนู',4,15,'metalloid',74.922,2.18,114,[2,8,18,5],'[Ar] 3d¹⁰ 4s² 4p³','[Ar] 3d¹⁰ 4s² 4p³','3 or 5 bonds',-3,'Group 15 metalloid; forms arsane (AsH₃) and GaAs semiconductors.'],
-    [34,'Se','Selenium','ซีลีเนียม',4,16,'nonmetal',78.971,2.55,103,[2,8,18,6],'[Ar] 3d¹⁰ 4s² 4p⁴','[Ar] 3d¹⁰ 4s² 4p⁴','2 bonds',-2,'Group 16 nonmetal essential in trace antioxidant enzymes.'],
-    [35,'Br','Bromine','โบรมีน',4,17,'halogen',79.904,2.96,94,[2,8,18,7],'[Ar] 3d¹⁰ 4s² 4p⁵','[Ar] 3d¹⁰ 4s² 4p⁵','1 bond / Br⁻',-1,'Only liquid nonmetal at room temp; orange Br₂ water decolorizes on C=C alkenes!'],
-    [36,'Kr','Krypton','คริปทอน',4,18,'noble',83.798,3.00,88,[2,8,18,8],'[Ar] 3d¹⁰ 4s² 4p⁶','[Ar] 3d¹⁰ 4s² 4p⁶','0 (Rare KrF₂)',0,'Noble gas used in high-speed camera flashes.'],
-    [47,'Ag','Silver','เงิน',5,11,'trans',107.87,1.93,165,[2,8,18,18,1],'[Kr] 4d¹⁰ 5s¹','[Kr] 4d¹⁰ 5s¹','Ag⁺',1,'Forms Ag⁺; deposits the shiny silver mirror in Tollens’ aldehyde test!'],
-    [50,'Sn','Tin','ดีบุก',5,14,'post',118.71,1.96,145,[2,8,18,18,4],'[Kr] 4d¹⁰ 5s² 5p²','[Kr] 4d¹⁰ 5s² 5p²','Sn²⁺ / Sn⁴⁺',2,'Forms Sn²⁺/Sn⁴⁺; used in electronics solder & reducing nitrobenzene to aniline (Sn/HCl).'],
-    [53,'I','Iodine','ไอโอดีน',5,17,'halogen',126.90,2.66,115,[2,8,18,18,7],'[Kr] 4d¹⁰ 5s² 5p⁵','[Kr] 4d¹⁰ 5s² 5p⁵','1 bond / I⁻',-1,'Large, polarizable halogen (115 pm vs F 42 pm) — top Sₙ2 leaving group & nucleophile!'],
-    [54,'Xe','Xenon','ซีนอน',5,18,'noble',131.29,2.60,108,[2,8,18,18,8],'[Kr] 4d¹⁰ 5s² 5p⁶','[Kr] 4d¹⁰ 5s² 5p⁶','0 (XeF₄)',0,'Heavy noble gas used in spacecraft ion thrusters; forms square planar XeF₄.'],
-    [56,'Ba','Barium','แบเรียม',6,2,'alkaline',137.33,0.89,253,[2,8,18,18,8,2],'[Xe] 6s²','[Xe] 6s²','Ba²⁺',2,'Large Group 2 metal; insoluble BaSO₄ is used as a medical X-ray contrast meal.'],
-    [79,'Au','Gold','ทองคำ',6,11,'trans',196.97,2.54,174,[2,8,18,32,18,1],'[Xe] 4f¹⁴ 5d¹⁰ 6s¹','[Xe] 4f¹⁴ 5d¹⁰ 6s¹','Au⁺ / Au³⁺',1,'Unreactive noble metal with high electrical conductivity.'],
-    [80,'Hg','Mercury','ปรอท',6,12,'trans',200.59,2.00,171,[2,8,18,32,18,2],'[Xe] 4f¹⁴ 5d¹⁰ 6s²','[Xe] 4f¹⁴ 5d¹⁰ 6s²','Hg²⁺',2,'Only metal that is liquid at room temperature.'],
-    [82,'Pb','Lead','ตะกั่ว',6,14,'post',207.2,2.33,154,[2,8,18,32,18,4],'[Xe] 4f¹⁴ 5d¹⁰ 6s² 6p²','[Xe] 4f¹⁴ 5d¹⁰ 6s² 6p²','Pb²⁺ / Pb⁴⁺',2,'Dense post-transition metal used in car lead-acid batteries (with H₂SO₄).']
-  ].map((e) => ({
-    z:e[0], sym:e[1], name:e[2], th:e[3], r:e[4], c:e[5], fam:e[6],
-    mass:e[7], en:e[8], radius:e[9], shells:e[10], outer:e[10][e[10].length - 1],
-    cfg:e[11], noble:e[12], bonds:e[13], ionQ:e[14], note:e[15]
-  }));
-
   const FAM_LABEL = {
-    alkali:'Alkali Metal', alkaline:'Alkaline Earth', trans:'Transition Metal',
-    post:'Post-Transition', metalloid:'Metalloid', nonmetal:'Reactive Nonmetal',
-    halogen:'Halogen', noble:'Noble Gas'
+    alkali: 'Alkali Metal', alkaline: 'Alkaline Earth', trans: 'Transition Metal',
+    post: 'Post-Transition', metalloid: 'Metalloid', nonmetal: 'Reactive Nonmetal',
+    halogen: 'Halogen', noble: 'Noble Gas', lanth: 'Lanthanide', actin: 'Actinide'
   };
 
-  const HEAVY_ORBITALS = {
-    47: { core:'[Kr]', subs:[{ l:'5s', b:1, e:1 }, { l:'4d', b:5, e:10 }] },
-    50: { core:'[Kr]', subs:[{ l:'5s', b:1, e:2 }, { l:'4d', b:5, e:10 }, { l:'5p', b:3, e:2 }] },
-    53: { core:'[Kr]', subs:[{ l:'5s', b:1, e:2 }, { l:'4d', b:5, e:10 }, { l:'5p', b:3, e:5 }] },
-    54: { core:'[Kr]', subs:[{ l:'5s', b:1, e:2 }, { l:'4d', b:5, e:10 }, { l:'5p', b:3, e:6 }] },
-    56: { core:'[Xe]', subs:[{ l:'6s', b:1, e:2 }] },
-    79: { core:'[Xe] 4f¹⁴', subs:[{ l:'6s', b:1, e:1 }, { l:'5d', b:5, e:10 }] },
-    80: { core:'[Xe] 4f¹⁴', subs:[{ l:'6s', b:1, e:2 }, { l:'5d', b:5, e:10 }] },
-    82: { core:'[Xe] 4f¹⁴', subs:[{ l:'6s', b:1, e:2 }, { l:'5d', b:5, e:10 }, { l:'6p', b:3, e:2 }] }
+  const TH_MAP = {
+    1:'ไฮโดรเจน',2:'ฮีเลียม',3:'ลิเทียม',4:'เบริลเลียม',5:'โบรอน',6:'คาร์บอน',7:'ไนโตรเจน',8:'ออกซิเจน',9:'ฟลูออรีน',10:'นีออน',
+    11:'โซเดียม',12:'แมกนีเซียม',13:'อะลูมิเนียม',14:'ซิลิคอน',15:'ฟอสฟอรัส',16:'กำมะถัน',17:'คลอรีน',18:'อาร์กอน',19:'โพแทสเซียม',20:'แคลเซียม',
+    24:'โครเมียม',25:'แมงกานีส',26:'เหล็ก',27:'โคบอลต์',28:'นิกเกิล',29:'ทองแดง',30:'สังกะสี',35:'โบรมีน',36:'คริปทอน',
+    47:'เงิน',50:'ดีบุก',53:'ไอโอดีน',54:'ซีนอน',56:'แบเรียม',78:'แพลทินัม',79:'ทองคำ',80:'ปรอท',82:'ตะกั่ว',92:'ยูเรเนียม'
   };
+
+  const SPECIAL_NOTES = {
+    1:'Lightest element; forms 1 covalent bond (or H⁺ acid proton / H⁻ hydride).',
+    6:'Backbone of all organic chemistry — promotes 2s→2p to form 4 strong covalent bonds!',
+    7:'Forms 3 bonds + 1 basic lone pair (amines, amides, pyridine, NH₃) or 4 bonds in NH₄⁺.',
+    8:'Highly electronegative; forms 2 bonds + 2 lone pairs (H₂O, –OH, C=O) and H-bonds.',
+    9:'Highest EN (3.98) & smallest halogen — strongly pulls electrons by induction (CF₃COOH).',
+    17:'Gains 1e⁻ → Cl⁻ in ionic salts or forms 1 covalent bond (PVC, HCl, haloalkanes).',
+    24:'Exam exception! Promotes 1 4s e⁻ for a stable half-filled 3d⁵ subshell (6 unpaired e⁻).',
+    29:'Exam exception! Promotes 1 4s e⁻ for a stable full 3d¹⁰ subshell; used in Benedict’s test.',
+    35:'Only liquid nonmetal at room temp; orange Br₂ water decolorizes on C=C alkenes!',
+    53:'Large, polarizable halogen (115 pm vs F 42 pm) — top Sₙ2 leaving group & nucleophile!'
+  };
+
+  function calcShells(z) {
+    const order = [[0,2],[1,2],[1,6],[2,2],[2,6],[3,2],[2,10],[3,6],[4,2],[3,10],[4,6],[5,2],[3,14],[4,10],[5,6],[6,2],[4,14],[5,10],[6,6]];
+    const sh = [0,0,0,0,0,0,0];
+    let rem = z;
+    for (const [s, cap] of order) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, cap);
+      sh[s] += take; rem -= take;
+    }
+    if (z === 24 || z === 29) { sh[2] += 1; sh[3] -= 1; }
+    if (z === 47) { sh[3] += 1; sh[4] -= 1; }
+    if (z === 79) { sh[4] += 1; sh[5] -= 1; }
+    return sh.filter((v) => v > 0);
+  }
+
+  function calcNobleCfg(z) {
+    const cores = [[86,'[Rn]'],[54,'[Xe]'],[36,'[Kr]'],[18,'[Ar]'],[10,'[Ne]'],[2,'[He]'],[0,'']];
+    const [baseZ, core] = cores.find(([cz]) => z > cz) || [0, ''];
+    const subOrder = [
+      ['1s',2],['2s',2],['2p',6],['3s',2],['3p',6],['4s',2],['3d',10],['4p',6],
+      ['5s',2],['4d',10],['5p',6],['6s',2],['4f',14],['5d',10],['6p',6],['7s',2],['5f',14],['6d',10],['7p',6]
+    ];
+    let rem = z, acc = 0;
+    const parts = [];
+    for (const [lbl, cap] of subOrder) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, cap);
+      if (acc + take > baseZ) parts.push(`${lbl}${toSup(take)}`);
+      acc += take; rem -= take;
+    }
+    return (core ? core + ' ' : '') + parts.join(' ');
+  }
+
+  // All 118 Elements: [Z, sym, name, row, col, fam, mass, en, radiusPm, ionQ]
+  const RAW_118 = [
+    [1,'H','Hydrogen',1,1,'nonmetal',1.008,2.20,53,1],[2,'He','Helium',1,18,'noble',4.003,null,31,0],
+    [3,'Li','Lithium',2,1,'alkali',6.94,0.98,167,1],[4,'Be','Beryllium',2,2,'alkaline',9.012,1.57,112,2],[5,'B','Boron',2,13,'metalloid',10.81,2.04,87,3],[6,'C','Carbon',2,14,'nonmetal',12.011,2.55,67,0],[7,'N','Nitrogen',2,15,'nonmetal',14.007,3.04,56,-3],[8,'O','Oxygen',2,16,'nonmetal',15.999,3.44,48,-2],[9,'F','Fluorine',2,17,'halogen',18.998,3.98,42,-1],[10,'Ne','Neon',2,18,'noble',20.18,null,38,0],
+    [11,'Na','Sodium',3,1,'alkali',22.99,0.93,190,1],[12,'Mg','Magnesium',3,2,'alkaline',24.305,1.31,145,2],[13,'Al','Aluminium',3,13,'post',26.982,1.61,118,3],[14,'Si','Silicon',3,14,'metalloid',28.085,1.90,111,0],[15,'P','Phosphorus',3,15,'nonmetal',30.974,2.19,98,-3],[16,'S','Sulfur',3,16,'nonmetal',32.06,2.58,88,-2],[17,'Cl','Chlorine',3,17,'halogen',35.45,3.16,79,-1],[18,'Ar','Argon',3,18,'noble',39.948,null,71,0],
+    [19,'K','Potassium',4,1,'alkali',39.098,0.82,243,1],[20,'Ca','Calcium',4,2,'alkaline',40.078,1.00,194,2],[21,'Sc','Scandium',4,3,'trans',44.956,1.36,184,3],[22,'Ti','Titanium',4,4,'trans',47.867,1.54,176,4],[23,'V','Vanadium',4,5,'trans',50.942,1.63,171,3],[24,'Cr','Chromium',4,6,'trans',51.996,1.66,166,3],[25,'Mn','Manganese',4,7,'trans',54.938,1.55,161,2],[26,'Fe','Iron',4,8,'trans',55.845,1.83,156,3],[27,'Co','Cobalt',4,9,'trans',58.933,1.88,152,2],[28,'Ni','Nickel',4,10,'trans',58.693,1.91,149,2],[29,'Cu','Copper',4,11,'trans',63.546,1.90,145,2],[30,'Zn','Zinc',4,12,'trans',65.38,1.65,142,2],[31,'Ga','Gallium',4,13,'post',69.723,1.81,136,3],[32,'Ge','Germanium',4,14,'metalloid',72.63,2.01,125,0],[33,'As','Arsenic',4,15,'metalloid',74.922,2.18,114,-3],[34,'Se','Selenium',4,16,'nonmetal',78.971,2.55,103,-2],[35,'Br','Bromine',4,17,'halogen',79.904,2.96,94,-1],[36,'Kr','Krypton',4,18,'noble',83.798,3.00,88,0],
+    [37,'Rb','Rubidium',5,1,'alkali',85.468,0.82,265,1],[38,'Sr','Strontium',5,2,'alkaline',87.62,0.95,219,2],[39,'Y','Yttrium',5,3,'trans',88.906,1.22,212,3],[40,'Zr','Zirconium',5,4,'trans',91.224,1.33,206,4],[41,'Nb','Niobium',5,5,'trans',92.906,1.60,198,5],[42,'Mo','Molybdenum',5,6,'trans',95.95,2.16,190,4],[43,'Tc','Technetium',5,7,'trans',98,1.90,183,4],[44,'Ru','Ruthenium',5,8,'trans',101.07,2.20,178,3],[45,'Rh','Rhodium',5,9,'trans',102.91,2.28,173,3],[46,'Pd','Palladium',5,10,'trans',106.42,2.20,169,2],[47,'Ag','Silver',5,11,'trans',107.87,1.93,165,1],[48,'Cd','Cadmium',5,12,'trans',112.41,1.69,161,2],[49,'In','Indium',5,13,'post',114.82,1.78,156,3],[50,'Sn','Tin',5,14,'post',118.71,1.96,145,2],[51,'Sb','Antimony',5,15,'metalloid',121.76,2.05,133,3],[52,'Te','Tellurium',5,16,'metalloid',127.60,2.10,123,-2],[53,'I','Iodine',5,17,'halogen',126.90,2.66,115,-1],[54,'Xe','Xenon',5,18,'noble',131.29,2.60,108,0],
+    [55,'Cs','Cesium',6,1,'alkali',132.91,0.79,298,1],[56,'Ba','Barium',6,2,'alkaline',137.33,0.89,253,2],
+    [57,'La','Lanthanum',9,4,'lanth',138.91,1.10,195,3],[58,'Ce','Cerium',9,5,'lanth',140.12,1.12,185,3],[59,'Pr','Praseodymium',9,6,'lanth',140.91,1.13,247,3],[60,'Nd','Neodymium',9,7,'lanth',144.24,1.14,206,3],[61,'Pm','Promethium',9,8,'lanth',145,1.13,205,3],[62,'Sm','Samarium',9,9,'lanth',150.36,1.17,238,3],[63,'Eu','Europium',9,10,'lanth',151.96,1.20,231,3],[64,'Gd','Gadolinium',9,11,'lanth',157.25,1.20,233,3],[65,'Tb','Terbium',9,12,'lanth',158.93,1.20,225,3],[66,'Dy','Dysprosium',9,13,'lanth',162.50,1.22,228,3],[67,'Ho','Holmium',9,14,'lanth',164.93,1.23,226,3],[68,'Er','Erbium',9,15,'lanth',167.26,1.24,226,3],[69,'Tm','Thulium',9,16,'lanth',168.93,1.25,222,3],[70,'Yb','Ytterbium',9,17,'lanth',173.05,1.10,222,3],[71,'Lu','Lutetium',9,18,'lanth',174.97,1.27,217,3],
+    [72,'Hf','Hafnium',6,4,'trans',178.49,1.30,208,4],[73,'Ta','Tantalum',6,5,'trans',180.95,1.50,200,5],[74,'W','Tungsten',6,6,'trans',183.84,2.36,193,6],[75,'Re','Rhenium',6,7,'trans',186.21,1.90,188,4],[76,'Os','Osmium',6,8,'trans',190.23,2.20,185,4],[77,'Ir','Iridium',6,9,'trans',192.22,2.20,180,3],[78,'Pt','Platinum',6,10,'trans',195.08,2.28,177,2],[79,'Au','Gold',6,11,'trans',196.97,2.54,174,1],[80,'Hg','Mercury',6,12,'trans',200.59,2.00,171,2],[81,'Tl','Thallium',6,13,'post',204.38,1.62,156,1],[82,'Pb','Lead',6,14,'post',207.2,2.33,154,2],[83,'Bi','Bismuth',6,15,'post',208.98,2.02,143,3],[84,'Po','Polonium',6,16,'post',209,2.00,135,2],[85,'At','Astatine',6,17,'halogen',210,2.20,127,-1],[86,'Rn','Radon',6,18,'noble',222,null,120,0],
+    [87,'Fr','Francium',7,1,'alkali',223,0.70,348,1],[88,'Ra','Radium',7,2,'alkaline',226,0.90,283,2],
+    [89,'Ac','Actinium',10,4,'actin',227,1.10,195,3],[90,'Th','Thorium',10,5,'actin',232.04,1.30,180,4],[91,'Pa','Protactinium',10,6,'actin',231.04,1.50,180,5],[92,'U','Uranium',10,7,'actin',238.03,1.38,175,6],[93,'Np','Neptunium',10,8,'actin',237,1.36,175,5],[94,'Pu','Plutonium',10,9,'actin',244,1.28,175,4],[95,'Am','Americium',10,10,'actin',243,1.30,175,3],[96,'Cm','Curium',10,11,'actin',247,1.30,176,3],[97,'Bk','Berkelium',10,12,'actin',247,1.30,176,3],[98,'Cf','Californium',10,13,'actin',251,1.30,176,3],[99,'Es','Einsteinium',10,14,'actin',252,1.30,176,3],[100,'Fm','Fermium',10,15,'actin',257,1.30,176,3],[101,'Md','Mendelevium',10,16,'actin',258,1.30,176,3],[102,'No','Nobelium',10,17,'actin',259,1.30,176,2],[103,'Lr','Lawrencium',10,18,'actin',266,1.30,176,3],
+    [104,'Rf','Rutherfordium',7,4,'trans',267,null,157,4],[105,'Db','Dubnium',7,5,'trans',268,null,149,5],[106,'Sg','Seaborgium',7,6,'trans',269,null,143,6],[107,'Bh','Bohrium',7,7,'trans',270,null,141,7],[108,'Hs','Hassium',7,8,'trans',277,null,134,8],[109,'Mt','Meitnerium',7,9,'trans',278,null,129,3],[110,'Ds','Darmstadtium',7,10,'trans',281,null,128,2],[111,'Rg','Roentgenium',7,11,'trans',282,null,121,1],[112,'Cn','Copernicium',7,12,'trans',285,null,122,2],[113,'Nh','Nihonium',7,13,'post',286,null,136,1],[114,'Fl','Flerovium',7,14,'post',289,null,143,2],[115,'Mc','Moscovium',7,15,'post',290,null,162,1],[116,'Lv','Livermorium',7,16,'post',293,null,175,2],[117,'Ts','Tennessine',7,17,'halogen',294,null,165,-1],[118,'Og','Oganesson',7,18,'noble',294,null,157,0]
+  ];
+
+  const ELS = RAW_118.map((e) => {
+    const sh = calcShells(e[0]), noble = calcNobleCfg(e[0]);
+    const ionStr = e[9] === 0 ? (e[5] === 'noble' ? '0 (Inert)' : '4 Covalent') : `${e[1]}${Math.abs(e[9]) > 1 ? toSup(Math.abs(e[9])) : ''}${e[9] > 0 ? '⁺' : '⁻'}`;
+    return {
+      z: e[0], sym: e[1], name: e[2], th: TH_MAP[e[0]] || '',
+      r: e[3], c: e[4], fam: e[5], mass: e[6], en: e[7], radius: e[8],
+      shells: sh, outer: sh[sh.length - 1], cfg: noble, noble,
+      bonds: ionStr, ionQ: e[9],
+      note: SPECIAL_NOTES[e[0]] || `${e[2]} (Z = ${e[0]}) — Period ${e[3] >= 9 ? e[3] - 3 : e[3]} ${FAM_LABEL[e[5]] || e[5]} with ${sh[sh.length - 1]} outer-shell e⁻.`
+    };
+  });
 
   const pState = {
-    subTab: 'table',    // 'table' | 'orbitals' | 'bond'
-    trend: 'family',    // 'family' | 'en' | 'radius' | 'outer'
-    selectedZ: 6,       // Carbon default
+    subTab: 'table', // 'table' | 'orbitals' | 'bond'
+    trend: 'family', // 'family' | 'en' | 'radius' | 'outer'
+    selectedZ: 6,
     carbonPromoted: false,
-    bondA: 11,          // Na
-    bondB: 17           // Cl
+    bondA: 11,
+    bondB: 17,
+    tabsVisited: new Set(['table'])
   };
 
   let screenEl = null;
-
   function elByZ(z) { return ELS.find((e) => e.z === Number(z)) || ELS[0]; }
 
   function buildOrbitalData(el, promotedC) {
     if (el.z === 6 && promotedC) {
       return {
         core: '',
-        subs: [
-          { l:'1s', b:1, e:2 },
-          { l:'sp³ (4 Equal Hybrids)', b:4, e:4, highlight:true }
-        ],
+        subs: [{ l: '1s', b: 1, e: 2 }, { l: 'sp³ (4 Equal Hybrids)', b: 4, e: 4, highlight: true }],
         unpaired: 4,
-        summary: 'Promoted & Hybridized Carbon (sp³): 4 unpaired electrons → explains why Carbon ALWAYS forms 4 equal covalent bonds (109.5° tetrahedral in CH₄)!'
-      };
-    }
-
-    if (HEAVY_ORBITALS[el.z]) {
-      const h = HEAVY_ORBITALS[el.z];
-      let unpaired = 0;
-      h.subs.forEach((s) => { unpaired += s.e <= s.b ? s.e : Math.max(0, 2 * s.b - s.e); });
-      return {
-        core: h.core,
-        subs: h.subs,
-        unpaired,
-        summary: `Valence subshells beyond ${h.core}: ${unpaired} unpaired electron${unpaired === 1 ? '' : 's'}.`
+        summary: 'Promoted & Hybridized Carbon (sp³): 4 unpaired electrons → explains why Carbon forms 4 equal covalent bonds (109.5° tetrahedral in CH₄)!'
       };
     }
 
     const order = [
-      { l:'1s', b:1 }, { l:'2s', b:1 }, { l:'2p', b:3 },
-      { l:'3s', b:1 }, { l:'3p', b:3 }, { l:'4s', b:1 },
-      { l:'3d', b:5 }, { l:'4p', b:3 }
+      { l: '1s', b: 1 }, { l: '2s', b: 1 }, { l: '2p', b: 3 },
+      { l: '3s', b: 1 }, { l: '3p', b: 3 }, { l: '4s', b: 1 },
+      { l: '3d', b: 5 }, { l: '4p', b: 3 }, { l: '5s', b: 1 },
+      { l: '4d', b: 5 }, { l: '5p', b: 3 }, { l: '6s', b: 1 },
+      { l: '4f', b: 7 }, { l: '5d', b: 5 }, { l: '6p', b: 3 },
+      { l: '7s', b: 1 }, { l: '5f', b: 7 }, { l: '6d', b: 5 }, { l: '7p', b: 3 }
     ];
     let rem = el.z;
-    const subs = [];
+    const allSubs = [];
     for (const o of order) {
       if (rem <= 0) break;
       const take = Math.min(rem, o.b * 2);
-      subs.push({ l: o.l, b: o.b, e: take });
+      allSubs.push({ l: o.l, b: o.b, e: take });
       rem -= take;
     }
     if (el.z === 24) {
-      const s4 = subs.find((x) => x.l === '4s'), d3 = subs.find((x) => x.l === '3d');
+      const s4 = allSubs.find((x) => x.l === '4s'), d3 = allSubs.find((x) => x.l === '3d');
       if (s4 && d3) { s4.e = 1; d3.e = 5; d3.highlight = true; }
     } else if (el.z === 29) {
-      const s4 = subs.find((x) => x.l === '4s'), d3 = subs.find((x) => x.l === '3d');
+      const s4 = allSubs.find((x) => x.l === '4s'), d3 = allSubs.find((x) => x.l === '3d');
       if (s4 && d3) { s4.e = 1; d3.e = 10; d3.highlight = true; }
     }
 
+    const core = el.z > 86 ? '[Rn]' : el.z > 54 ? '[Xe]' : el.z > 36 ? '[Kr]' : '';
+    const subs = core ? allSubs.slice(-3) : allSubs;
     let unpaired = 0;
     subs.forEach((s) => { unpaired += s.e <= s.b ? s.e : Math.max(0, 2 * s.b - s.e); });
     const summary =
-      el.z === 6 ? 'Ground-state Carbon (2s² 2p²) has only 2 unpaired e⁻! Tap "Promote to sp³" to see how Carbon unlocks 4 covalent bonds.' :
-      el.z === 24 ? 'Chromium Exception: 1 electron shifts from 4s → 3d to reach a half-filled 3d⁵ subshell (6 unpaired e⁻ — strongly paramagnetic!).' :
-      el.z === 29 ? 'Copper Exception: 1 electron shifts from 4s → 3d to reach a completely full 3d¹⁰ subshell (1 unpaired 4s e⁻).' :
-      `Hund’s Rule fills empty orbitals with parallel spins (↑) before pairing (↑↓). Unpaired electrons: ${unpaired}.`;
+      el.z === 6 ? 'Ground-state Carbon (2s² 2p²) has only 2 unpaired e⁻! Tap "Promote → 4× sp³" to see how Carbon unlocks 4 covalent bonds.' :
+      el.z === 24 ? 'Chromium Exception: 1 electron shifts from 4s → 3d for a half-filled 3d⁵ subshell (6 unpaired e⁻).' :
+      el.z === 29 ? 'Copper Exception: 1 electron shifts from 4s → 3d for a completely full 3d¹⁰ subshell.' :
+      `Hund’s Rule fills empty orbitals with parallel spins (↑) before pairing (↑↓). Valence unpaired e⁻: ${unpaired}.`;
 
-    return { core: '', subs, unpaired, summary };
+    return { core, subs, unpaired, summary };
   }
 
   function renderOrbitalBoxesHTML(orb) {
     const coreBadge = orb.core
       ? `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;"><div style="padding:7px 10px;border-radius:7px;border:1.5px dashed var(--ui-border-strong);font-family:var(--font-mono);font-weight:800;font-size:12px;color:var(--muted);">${orb.core}</div><span style="font-size:10px;color:var(--muted);">Core</span></div>`
       : '';
-
     const groups = orb.subs.map((s) => {
       const boxes = [];
       for (let i = 0; i < s.b; i++) {
-        const hasUp = s.e > i;
-        const hasDn = s.e > s.b + i;
+        const hasUp = s.e > i, hasDn = s.e > s.b + i;
         const borderCol = s.highlight ? '#10b981' : hasUp ? 'var(--accent)' : 'var(--ui-border)';
         const bg = s.highlight ? 'rgba(16,185,129,0.16)' : hasUp ? 'rgba(56,189,248,0.10)' : 'var(--panel-deep)';
-        boxes.push(`<div style="width:32px;height:32px;border-radius:6px;border:1.5px solid ${borderCol};background:${bg};display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;letter-spacing:-2px;">
+        boxes.push(`<div style="width:30px;height:30px;border-radius:6px;border:1.5px solid ${borderCol};background:${bg};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:900;letter-spacing:-2px;">
           ${hasUp ? '<span style="color:#38bdf8;">↑</span>' : ''}${hasDn ? '<span style="color:#f59e0b;">↓</span>' : ''}
         </div>`);
       }
@@ -179,7 +180,6 @@
         <span style="font-family:var(--font-mono);font-size:11px;font-weight:800;color:${s.highlight ? '#10b981' : 'var(--muted)'};">${s.l}</span>
       </div>`;
     }).join('');
-
     return `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:10px 6px;">${coreBadge}${groups}</div>`;
   }
 
@@ -192,15 +192,13 @@
       `<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="13" font-weight="900" fill="#ffffff">${el.sym}</text>`
     ];
     el.shells.forEach((cnt, idx) => {
-      const rad = 28 + idx * (74 / Math.max(1, nS));
-      out.push(`<circle cx="${cx}" cy="${cy}" r="${rad.toFixed(1)}" fill="none" stroke="${ringCol}" stroke-width="1.3" stroke-dasharray="${idx === nS - 1 ? 'none' : '3 3'}"/>`);
-      const isOuter = idx === nS - 1;
-      const eCol = isOuter ? '#fbbf24' : '#38bdf8';
+      const rad = 26 + idx * (78 / Math.max(1, nS));
+      out.push(`<circle cx="${cx}" cy="${cy}" r="${rad.toFixed(1)}" fill="none" stroke="${ringCol}" stroke-width="1.2" stroke-dasharray="${idx === nS - 1 ? 'none' : '3 3'}"/>`);
+      const isOuter = idx === nS - 1, eCol = isOuter ? '#fbbf24' : '#38bdf8';
       const dots = [];
       for (let k = 0; k < cnt; k++) {
         const a = -Math.PI / 2 + (k * Math.PI * 2) / cnt;
-        const ex = cx + Math.cos(a) * rad, ey = cy + Math.sin(a) * rad;
-        dots.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${isOuter ? 4.2 : 3.1}" fill="${eCol}" stroke="#0f172a" stroke-width="0.9"/>`);
+        dots.push(`<circle cx="${(cx + Math.cos(a) * rad).toFixed(1)}" cy="${(cy + Math.sin(a) * rad).toFixed(1)}" r="${isOuter ? 4 : 2.8}" fill="${eCol}" stroke="#0f172a" stroke-width="0.8"/>`);
       }
       out.push(`<g class="bohr-orbit-grp ${idx % 2 ? 'rev' : ''}">${dots.join('')}</g>`);
     });
@@ -215,20 +213,16 @@
 
     if (a.fam === 'noble' || b.fam === 'noble') {
       return {
-        type: 'No Standard Bond (Noble Gas)',
-        badge: 'Inert Octet',
-        desc: `${a.fam === 'noble' ? a.name : b.name} already has a complete valence shell, so it does not readily gain, lose, or share electrons under standard conditions.`,
+        type: 'No Standard Bond (Noble Gas)', badge: 'Inert Octet',
+        desc: `${a.fam === 'noble' ? a.name : b.name} has a complete valence shell and does not readily form bonds under standard conditions.`,
         svg: `<svg class="bond-visual-svg" viewBox="0 0 360 140"><circle cx="110" cy="70" r="28" fill="#4f46e5"/><text x="110" y="75" text-anchor="middle" fill="#fff" font-weight="900" font-size="16">${a.sym}</text><circle cx="250" cy="70" r="28" fill="#4f46e5"/><text x="250" y="75" text-anchor="middle" fill="#fff" font-weight="900" font-size="16">${b.sym}</text><text x="180" y="74" text-anchor="middle" fill="#94a3b8" font-size="13" font-weight="800">No Rxn</text></svg>`
       };
     }
-
-    const isMetalFam = (f) => f === 'alkali' || f === 'alkaline' || f === 'trans' || f === 'post';
-    const bothMetals = isMetalFam(a.fam) && isMetalFam(b.fam);
-    if (bothMetals) {
+    const isMetalFam = (f) => ['alkali', 'alkaline', 'trans', 'post', 'lanth', 'actin'].includes(f);
+    if (isMetalFam(a.fam) && isMetalFam(b.fam)) {
       return {
-        type: `Metallic Bonding / Alloy (${a.sym} + ${b.sym})`,
-        badge: '⚙️ Metallic Sea',
-        desc: `Both ${a.name} and ${b.name} are metals with low electronegativity — their valence electrons delocalize into a shared "electron sea" that conducts electricity and heat.`,
+        type: `Metallic Bonding / Alloy (${a.sym} + ${b.sym})`, badge: '⚙️ Metallic Sea',
+        desc: `Both ${a.name} and ${b.name} are metals — their valence electrons delocalize into a shared electron sea.`,
         svg: `<svg class="bond-visual-svg" viewBox="0 0 360 140"><rect x="46" y="34" width="268" height="72" rx="18" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-dasharray="5 4"/><circle cx="115" cy="70" r="24" fill="#ca8a04"/><text x="115" y="75" text-anchor="middle" fill="#fff" font-weight="900" font-size="14">${a.sym}⁺</text><circle cx="245" cy="70" r="24" fill="#ca8a04"/><text x="245" y="75" text-anchor="middle" fill="#fff" font-weight="900" font-size="14">${b.sym}⁺</text><text x="180" y="74" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800">Delocalized e⁻ Sea</text></svg>`
       };
     }
@@ -237,53 +231,29 @@
     const isPolar = dEN !== null && dEN >= 0.4 && !isIonic;
 
     if (isIonic) {
-      const donor = a.en < b.en ? a : b;
-      const acc = a.en < b.en ? b : a;
+      const donor = (a.en ?? 1) < (b.en ?? 1) ? a : b;
+      const acc = donor === a ? b : a;
       const lose = donor.ionQ > 0 ? Math.min(3, donor.ionQ) : Math.max(1, Math.min(3, donor.outer));
       const gain = acc.z === 1 ? 1 : (acc.ionQ < 0 ? Math.abs(acc.ionQ) : Math.max(1, Math.min(3, 8 - acc.outer)));
-      const g = gcd(lose, gain);
-      const nDonor = gain / g;
-      const nAcc = lose / g;
+      const g = gcd(lose, gain), nDonor = gain / g, nAcc = lose / g;
       const formula = `${donor.sym}${nDonor > 1 ? toSub(nDonor) : ''}${acc.sym}${nAcc > 1 ? toSub(nAcc) : ''}`;
       const catLbl = `${donor.sym}${lose > 1 ? toSup(lose) : ''}⁺`;
       const anLbl = `${acc.sym}${gain > 1 ? toSup(gain) : ''}⁻`;
-
       return {
-        type: `Ionic Bond → ${formula} (ΔEN = ${dEN.toFixed(2)})`,
-        badge: '⚡ Ionic Transfer',
-        desc: `${donor.name} (EN ${donor.en}) loses ${lose}e⁻ → ${catLbl}, while ${acc.name} (EN ${acc.en}) gains ${gain}e⁻ → ${anLbl}. Balancing charges gives ${nDonor > 1 ? nDonor + ' ' : ''}${catLbl} + ${nAcc > 1 ? nAcc + ' ' : ''}${anLbl} → ${formula}.`,
-        svg: `<svg class="bond-visual-svg" viewBox="0 0 360 145">
-          <defs><marker id="arrE" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/></marker></defs>
-          <path d="M 118 44 Q 180 12 240 44" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-dasharray="5 4" marker-end="url(#arrE)"/>
-          <text x="180" y="22" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="800">Transfers ${lose * nDonor}e⁻ → Formula: ${formula}</text>
-          <circle cx="96" cy="84" r="30" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/>
-          <text x="96" y="89" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${nDonor > 1 ? nDonor + '× ' : ''}${catLbl}</text>
-          <circle cx="264" cy="84" r="32" fill="#0284c7" stroke="#7dd3fc" stroke-width="2"/>
-          <text x="264" y="89" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${nAcc > 1 ? nAcc + '× ' : ''}${anLbl}</text>
-          <text x="180" y="92" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">Electrostatic Lattice</text>
-        </svg>`
+        type: `Ionic Bond → ${formula} (ΔEN = ${dEN.toFixed(2)})`, badge: '⚡ Ionic Transfer',
+        desc: `${donor.name} loses ${lose}e⁻ → ${catLbl}, while ${acc.name} gains ${gain}e⁻ → ${anLbl}. Charge balance gives ${formula}.`,
+        svg: `<svg class="bond-visual-svg" viewBox="0 0 360 145"><defs><marker id="arrE" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/></marker></defs><path d="M 118 44 Q 180 12 240 44" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-dasharray="5 4" marker-end="url(#arrE)"/><text x="180" y="22" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="800">Transfers ${lose * nDonor}e⁻ → Formula: ${formula}</text><circle cx="96" cy="84" r="30" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/><text x="96" y="89" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${nDonor > 1 ? nDonor + '× ' : ''}${catLbl}</text><circle cx="264" cy="84" r="32" fill="#0284c7" stroke="#7dd3fc" stroke-width="2"/><text x="264" y="89" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${nAcc > 1 ? nAcc + '× ' : ''}${anLbl}</text><text x="180" y="92" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">Electrostatic Lattice</text></svg>`
       };
     }
 
-    const rich = a.en >= b.en ? a : b;
-    const poor = a.en >= b.en ? b : a;
+    const rich = (a.en ?? 0) >= (b.en ?? 0) ? a : b, poor = rich === a ? b : a;
     return {
       type: `${isPolar ? 'Polar Covalent' : 'Nonpolar Covalent'} — Electron Sharing (ΔEN = ${dEN !== null ? dEN.toFixed(2) : '0.00'})`,
       badge: isPolar ? '🧲 Polar Covalent' : '🤝 Nonpolar Covalent',
       desc: isPolar
-        ? `${rich.name} (EN ${rich.en}) pulls the shared bonding pair closer than ${poor.name} (EN ${poor.en}), creating a polar bond (${poor.sym} δ⁺ — ${rich.sym} δ⁻).`
-        : `${a.name} (EN ${a.en}) and ${b.name} (EN ${b.en}) have ΔEN < 0.4, so they share electrons nearly evenly — just like nonpolar C–C and C–H bonds in alkanes!`,
-      svg: `<svg class="bond-visual-svg" viewBox="0 0 360 145">
-        <circle cx="132" cy="76" r="46" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.6"/>
-        <circle cx="228" cy="76" r="46" fill="rgba(16,185,129,0.12)" stroke="#10b981" stroke-width="1.6"/>
-        <circle cx="132" cy="76" r="22" fill="#15803d" stroke="#86efac" stroke-width="2"/>
-        <text x="132" y="81" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${poor.sym}</text>
-        <circle cx="228" cy="76" r="22" fill="#0284c7" stroke="#7dd3fc" stroke-width="2"/>
-        <text x="228" y="81" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${rich.sym}</text>
-        <circle cx="${isPolar ? 192 : 180}" cy="68" r="4.5" fill="#fbbf24" stroke="#0f172a"/>
-        <circle cx="${isPolar ? 192 : 180}" cy="84" r="4.5" fill="#fbbf24" stroke="#0f172a"/>
-        ${isPolar ? `<text x="132" y="24" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="900">δ+ (Electrophilic)</text><text x="228" y="24" text-anchor="middle" fill="#f87171" font-size="12" font-weight="900">δ− (e⁻ Rich)</text>` : `<text x="180" y="24" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800">Equal Electron Sharing (Nonpolar)</text>`}
-      </svg>`
+        ? `${rich.name} (EN ${rich.en}) pulls the bonding pair closer than ${poor.name} (EN ${poor.en}), creating ${poor.sym} δ⁺ — ${rich.sym} δ⁻.`
+        : `${a.name} and ${b.name} share electrons nearly evenly (ΔEN < 0.4).`,
+      svg: `<svg class="bond-visual-svg" viewBox="0 0 360 145"><circle cx="132" cy="76" r="46" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.6"/><circle cx="228" cy="76" r="46" fill="rgba(16,185,129,0.12)" stroke="#10b981" stroke-width="1.6"/><circle cx="132" cy="76" r="22" fill="#15803d" stroke="#86efac" stroke-width="2"/><text x="132" y="81" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${poor.sym}</text><circle cx="228" cy="76" r="22" fill="#0284c7" stroke="#7dd3fc" stroke-width="2"/><text x="228" y="81" text-anchor="middle" fill="#fff" font-weight="900" font-size="15">${rich.sym}</text><circle cx="${isPolar ? 192 : 180}" cy="68" r="4.5" fill="#fbbf24" stroke="#0f172a"/><circle cx="${isPolar ? 192 : 180}" cy="84" r="4.5" fill="#fbbf24" stroke="#0f172a"/>${isPolar ? '<text x="132" y="24" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="900">δ+ (Electrophilic)</text><text x="228" y="24" text-anchor="middle" fill="#f87171" font-size="12" font-weight="900">δ− (e⁻ Rich)</text>' : '<text x="180" y="24" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800">Equal Electron Sharing (Nonpolar)</text>'}</svg>`
     };
   }
 
@@ -304,7 +274,7 @@
           }
         } else if (pState.trend === 'radius') {
           subVal = `${e.radius} pm`;
-          const alpha = Math.min(isPaper ? 0.48 : 0.65, Math.max(0.12, (e.radius / 260) * 0.65));
+          const alpha = Math.min(isPaper ? 0.48 : 0.65, Math.max(0.12, (e.radius / 320) * 0.65));
           extraStyle = `background:rgba(168,85,247,${alpha.toFixed(2)});border-color:rgba(192,132,252,0.78);`;
         } else if (pState.trend === 'outer') {
           subVal = `${e.outer} e⁻`;
@@ -319,16 +289,15 @@
         </div>`;
       }).join('');
 
-      const trendCaption =
-        pState.trend === 'en' ? '🌡️ Electronegativity increases ↗ toward Fluorine (3.98) — governs bond polarity & inductive acidity.' :
-        pState.trend === 'radius' ? '📏 Atomic Radius & Polarizability increase ↙ down a group (F 42 pm → I 115 pm) — larger halides make better leaving groups!' :
-        pState.trend === 'outer' ? '🔵 Outer-Shell Electrons determine how many bonds an atom forms to reach a stable octet (or duet).' :
-        '🎨 Tap any element to inspect its Bohr shells, radius, electronegativity, and role in Organic Chemistry.';
+      const fMarkers = `
+        <div class="pt-cell fam-lanth" style="grid-row:6;grid-column:3;opacity:0.78;pointer-events:none;"><span class="pt-num">57–71</span><span class="pt-sym" style="font-size:10px;">La–Lu</span><span class="pt-sub">4f</span></div>
+        <div class="pt-cell fam-actin" style="grid-row:7;grid-column:3;opacity:0.78;pointer-events:none;"><span class="pt-num">89–103</span><span class="pt-sym" style="font-size:10px;">Ac–Lr</span><span class="pt-sub">5f</span></div>
+        <div style="grid-row:8;grid-column:1 / -1;height:8px;"></div>`;
 
       bodyHtml = `
         <div class="pt-scroll">
-          <div class="pt-grid">${cells}</div>
-          <div class="hint-text" style="margin-top:6px;font-size:11px;">${trendCaption}</div>
+          <div class="pt-grid">${cells}${fMarkers}</div>
+          <div class="hint-text" style="margin-top:6px;font-size:11px;">✨ Complete 118-Element Periodic Table (Periods 1–7 + Lanthanides &amp; Actinides) — Tap any element to inspect!</div>
         </div>
         <div class="pt-detail-grid">
           <div class="bohr-card">
@@ -339,27 +308,27 @@
           <div class="pt-info-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <div>
-                <h3 style="margin:0;font-size:18px;">${sel.z}. ${sel.name} (${sel.sym}) <span class="th-lbl">• ${sel.th}</span></h3>
+                <h3 style="margin:0;font-size:18px;">${sel.z}. ${sel.name} (${sel.sym}) ${sel.th ? `<span class="th-lbl">• ${sel.th}</span>` : ''}</h3>
                 <span class="fg-pill" style="margin-top:4px;">${FAM_LABEL[sel.fam] || sel.fam}</span>
               </div>
               <span style="font-family:var(--font-mono);font-size:13px;font-weight:800;color:var(--muted);">${sel.mass} g/mol</span>
             </div>
-            <div class="pt-config-box">e⁻ Config: ${sel.cfg} &nbsp;|&nbsp; Short: ${sel.noble}</div>
+            <div class="pt-config-box">e⁻ Config: ${sel.cfg}</div>
             <div class="math-grid">
-              <div class="stat-tile"><span class="stat-k">Typical Bonds / Ion</span><span class="stat-v ok" style="font-size:12.5px;">${sel.bonds}</span></div>
+              <div class="stat-tile"><span class="stat-k">Typical Ion / Bonds</span><span class="stat-v ok" style="font-size:12.5px;">${sel.bonds}</span></div>
               <div class="stat-tile"><span class="stat-k">Electronegativity</span><span class="stat-v">${sel.en ?? '—'}</span></div>
               <div class="stat-tile"><span class="stat-k">Atomic Radius</span><span class="stat-v">${sel.radius} pm</span></div>
             </div>
             <p style="margin:0;font-size:12.5px;line-height:1.45;color:var(--text);">💡 ${sel.note}</p>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
               <button type="button" class="btn xs primary" data-pttab="orbitals">📦 View ${sel.sym} Orbital Boxes</button>
-              ${sel.z === 6 ? `<button type="button" class="btn xs emerald" id="ptCarbonPromoQuick">✨ Why Carbon Makes 4 Bonds</button>` : ''}
+              ${sel.z === 6 ? '<button type="button" class="btn xs emerald" id="ptCarbonPromoQuick">✨ Why Carbon Makes 4 Bonds</button>' : ''}
             </div>
           </div>
         </div>`;
     } else if (pState.subTab === 'orbitals') {
       const orb = buildOrbitalData(sel, pState.carbonPromoted);
-      const quickEls = [1, 5, 6, 7, 8, 9, 15, 16, 17, 24, 29, 35, 53];
+      const quickEls = [1, 5, 6, 7, 8, 9, 15, 16, 17, 24, 29, 35, 53, 79, 92];
       bodyHtml = `
         <div class="card">
           <div class="card-header">
@@ -414,7 +383,7 @@
     screenEl.innerHTML = `
       <div class="pt-subtabs">
         <div class="pt-tab-group">
-          <button type="button" class="btn sm ${pState.subTab === 'table' ? 'active' : ''}" data-pttab="table">⚛️ Periodic Table &amp; Bohr</button>
+          <button type="button" class="btn sm ${pState.subTab === 'table' ? 'active' : ''}" data-pttab="table">⚛️ Periodic Table (118)</button>
           <button type="button" class="btn sm ${pState.subTab === 'orbitals' ? 'active' : ''}" data-pttab="orbitals">📦 Orbital Boxes</button>
           <button type="button" class="btn sm ${pState.subTab === 'bond' ? 'active' : ''}" data-pttab="bond">⚡ Bonding &amp; ΔEN</button>
         </div>
@@ -444,16 +413,24 @@
     screenEl.addEventListener('click', (ev) => {
       if (ev.target.id === 'ptCarbonPromoQuick') {
         pState.selectedZ = 6; pState.subTab = 'orbitals'; pState.carbonPromoted = true;
+        pState.tabsVisited.add('orbitals');
+        global.ChemSubjects.awardStar('periodic', pState.tabsVisited.size);
         renderPeriodicScreen(); return;
       }
       const cell = ev.target.closest('[data-z]');
       if (cell) {
         pState.selectedZ = Number(cell.dataset.z);
         if (pState.selectedZ !== 6) pState.carbonPromoted = false;
+        global.ChemSubjects.bumpMission('explore', 1);
         renderPeriodicScreen(); return;
       }
       const tab = ev.target.closest('[data-pttab]');
-      if (tab) { pState.subTab = tab.dataset.pttab; renderPeriodicScreen(); return; }
+      if (tab) {
+        pState.subTab = tab.dataset.pttab;
+        pState.tabsVisited.add(pState.subTab);
+        global.ChemSubjects.awardStar('periodic', pState.tabsVisited.size);
+        renderPeriodicScreen(); return;
+      }
       const tr = ev.target.closest('[data-pttrend]');
       if (tr) { pState.trend = tr.dataset.pttrend; renderPeriodicScreen(); return; }
       const cp = ev.target.closest('[data-cpromo]');
@@ -497,6 +474,6 @@
 
   global.ChemPeriodic = {
     setSubject: (id) => global.ChemSubjects && global.ChemSubjects.switchTo(id),
-    version: '2.1.0'
+    version: '3.0.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
