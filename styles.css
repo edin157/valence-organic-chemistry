@@ -662,3 +662,134 @@ body.paper-theme .btn.hint-glow {
   .banner-actions { justify-content: flex-end; }
   .acc-stat-grid { grid-template-columns: repeat(2, 1fr); }
 }
+/* =========================================================================
+ * 🎮 GAME-INSPIRED VISUAL HIERARCHY & ANTI-CROWDING OVERRIDES
+ * ========================================================================= */
+
+/* 1. Fix Topbar Squishing: Clean 2-Row Layout (Brand + Actions on Row 1, Mode Bar on Row 2) */
+.topbar {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+  border: 1.5px solid rgba(148, 163, 184, 0.34);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+body.paper-theme .topbar {
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+.brand { flex-shrink: 0; white-space: nowrap; }
+.top-actions {
+  justify-content: flex-end;
+  gap: 7px;
+}
+.topbar .mode-tabs {
+  grid-column: 1 / -1;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 5px 8px 5px 0;
+  gap: 7px;
+}
+
+/* 2. Fix Mobile Bottom Mode Bar Staying Visible on Non-Organic Lessons */
+body[data-subject]:not([data-subject="organic"]) .mode-tabs {
+  display: none !important;
+}
+@media (max-width: 720px) {
+  body[data-subject]:not([data-subject="organic"]) .app-shell {
+    padding-bottom: max(22px, env(safe-area-inset-bottom)) !important;
+  }
+  .topbar {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+/* 3. Tactile Game-Style Buttons (Less Crowded + 3D Press Feel) */
+.btn {
+  padding: 7px 12px;
+  border-radius: 10px;
+  letter-spacing: 0.15px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.32);
+  transition: transform 0.1s ease, box-shadow 0.12s ease, filter 0.14s ease;
+}
+.btn:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+.btn:active { transform: translateY(1px) scale(0.98); box-shadow: 0 0 0 rgba(0, 0, 0, 0.25); }
+.btn.sm { padding: 6px 11px; }
+.btn.xs { padding: 4px 9px; border-radius: 8px; }
+body.paper-theme .btn { box-shadow: 0 2px 0 rgba(15, 23, 42, 0.14); }
+
+/* 4. Distinct Contrast Between Lesson Bar, Mode Bar, Topic Bar & Help */
+/* Lesson Bar (Top Curriculum Strip — Deep Indigo / Gold Active) */
+.subject-bar {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.96), rgba(30, 27, 75, 0.92));
+  border: 1.5px solid rgba(99, 102, 241, 0.45);
+  padding: 8px 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.35);
+}
+body.paper-theme .subject-bar {
+  background: linear-gradient(90deg, #eef2ff, #f8fafc);
+  border-color: rgba(79, 70, 229, 0.35);
+}
+.subj-btn {
+  padding: 7px 14px;
+  gap: 6px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+.subj-btn.active {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  border-color: #7dd3fc;
+  box-shadow: 0 3px 12px rgba(14, 165, 233, 0.45);
+}
+
+/* Topic / Subbar (Distinct Teal/Mode-Tinted Strip) */
+.subbar {
+  padding: 9px 13px;
+  gap: 9px;
+  background: linear-gradient(90deg, var(--mode-soft), var(--panel) 28%);
+  border: 1.5px solid var(--mode-border);
+  box-shadow: inset 5px 0 0 var(--mode-accent), 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+/* Help / Hint / Tutorial Buttons (High-Visibility Gold & Violet) */
+[data-act="hint"], #qsHintBtn {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(217, 119, 6, 0.22));
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+[data-act="modeHelp"], #qsTutorialBtn {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(126, 34, 206, 0.24));
+  border-color: #c084fc;
+}
+
+/* 5. Clear Contrast for Displays, Explanation Boxes, Questions & Answer Boxes */
+.board-stage {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.pt-config-box, .alch-edu-tile, .qs-hint-banner, .daily-life-card {
+  border-left: 4px solid var(--accent);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.09), var(--panel-deep));
+}
+.qs-hint-banner { border-left-color: #f59e0b; }
+.daily-life-card { border-left-color: #10b981; }
+
+/* Quiz Question Card (Cool Slate) vs Answer Card (Interactive Emerald/Cyan Border) */
+.qs-top {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), var(--panel));
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.qs-bottom {
+  background: var(--panel);
+  border: 2px solid rgba(16, 185, 129, 0.48);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+body.paper-theme .qs-top { background: #f8fafc; border-color: #0284c7; }
+body.paper-theme .qs-bottom { background: #ffffff; border-color: #059669; }
+.qs-choice {
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  font-weight: 700;
+}
