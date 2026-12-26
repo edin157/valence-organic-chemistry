@@ -1,14 +1,12 @@
 /**
- * nomenclature.js v4.2 — IUPAC 2013 Blue Book Naming & Property Engine
+ * nomenclature.js v4.3 — IUPAC 2013 Blue Book Naming & Property Engine
  * Requires: nomenclature_data.js (window.ChemNomData) & compounds.js (window.CUSTOM_COMPOUNDS).
- * Upgrades in v4.2:
- *  - Fixes unsaturated/branched ester naming (e.g. Methyl 2-methylprop-2-enoate / PMMA)
- *    and adds 2-methylpropyl / 3-methylbutyl alkyl detection (Isoamyl acetate)
- *  - Normalizes retained Blue Book 2013 PINs (Acetic acid, Formic acid, Difluoroacetic acid,
- *    Trifluoroacetic acid, Acetyl chloride, Acetamide, Acetonitrile, Formaldehyde, Acetaldehyde,
- *    Acetylene, Glycine, Alanine) with deduplicated systematic/common annotations
- *  - Adds 1H-Imidazole, 1,3-Oxazole, 1,3-Thiazole, 1,4-Dioxane & Morpholine recognition
- *  - Recognizes (E)/(Z) stereodescriptors & ARIO inductive pKₐ shifts
+ * Upgrades in v4.3:
+ *  - Adds CIP atomic-number (E)/(Z) stereodescriptors (e.g. (2Z)-But-2-enedioic acid)
+ *  - Adds Benzamide & substituted benzamides + expanded substituted acetic acid PINs
+ *  - Adds parentheses around complex alkyl prefixes (e.g. (Propan-2-yl)benzene)
+ *  - Adds 1H-Pyrazole, 1,2-Oxazole, 1,2-Thiazole, Piperazine, Aziridine, Thiirane, Thiolane, Thiane
+ *  - Detects Sulfides/Sulfoxides/Sulfones & refines ARIO/zwitterion pKₐ predictions
  */
 (function (global) {
   'use strict';
@@ -25,7 +23,9 @@
     branchSig, findChiralCenters, inspectAtom, molecularFormula
   } = D;
 
-  // Blue Book 2013 retained PINs mapped from their systematically constructed names
+  const ATOMIC_Z = { H:1, B:5, C:6, N:7, O:8, F:9, Si:14, P:15, S:16, Cl:17, Br:35, I:53 };
+
+  // Blue Book 2013 retained PINs mapped from systematically constructed names
   const RETAINED_PIN_MAP = {
     'Ethyne': 'Acetylene',
     'Methanal': 'Formaldehyde',
@@ -33,13 +33,23 @@
     'Methanoic acid': 'Formic acid',
     'Ethanoic acid': 'Acetic acid',
     'Ethanedioic acid': 'Oxalic acid',
+    'Fluoroethanoic acid': 'Fluoroacetic acid',
     'Difluoroethanoic acid': 'Difluoroacetic acid',
     'Trifluoroethanoic acid': 'Trifluoroacetic acid',
+    'Chloroethanoic acid': 'Chloroacetic acid',
+    'Dichloroethanoic acid': 'Dichloroacetic acid',
+    'Trichloroethanoic acid': 'Trichloroacetic acid',
+    'Bromoethanoic acid': 'Bromoacetic acid',
+    'Iodoethanoic acid': 'Iodoacetic acid',
+    'Hydroxyethanoic acid': '2-Hydroxyacetic acid',
+    '2-Hydroxyethanoic acid': '2-Hydroxyacetic acid',
+    'Aminoethanoic acid': '2-Aminoacetic acid',
+    '2-Aminoethanoic acid': '2-Aminoacetic acid',
+    'Cyanoethanoic acid': 'Cyanoacetic acid',
     'Ethanoyl chloride': 'Acetyl chloride',
+    'Methanamide': 'Formamide',
     'Ethanamide': 'Acetamide',
-    'Ethanenitrile': 'Acetonitrile',
-    '2-Aminoethanoic acid': 'Glycine',
-    '2-Aminopropanoic acid': 'Alanine'
+    'Ethanenitrile': 'Acetonitrile'
   };
 
   function smartDisplayAlias(rawIupac) {
@@ -80,8 +90,23 @@
   }
 
   /* =========================================================================
-   * 1. CIS/TRANS (E/Z) CHECK, FUNCTIONAL GROUPS & PHYSICAL PROPERTIES
+   * 1. CIP (E)/(Z) CHECK, FUNCTIONAL GROUPS & PHYSICAL PROPERTIES
    * ========================================================================= */
+  function cipRankKey(nodeId, parentId, getNbs, depth = 2) {
+    const nbs = getNbs(nodeId).filter((x) => x.id !== parentId);
+    const node = getNbs(parentId).find((x) => x.id === nodeId)?.node;
+    const z0 = node ? (ATOMIC_Z[node.el] || 6) : 0;
+    if (depth <= 0) return [z0];
+    // Expand multiple bonds into duplicate phantom atoms per CIP rules
+    const nextZ = [];
+    for (const nb of nbs) {
+      const z = ATOMIC_Z[nb.node.el] || 6;
+      for (let k = 0; k < nb.order; k++) nextZ.push(z);
+    }
+    nextZ.sort((a, b) => b - a);
+    return [z0, ...nextZ];
+  }
+
   function checkCisTransEligibility(info, fn) {
     if (!info || !info.nodes || !info.nodes.length) return { possible: false, label: '—' };
     const ringCs = info.nodes.filter((n) => n.el === 'C' && info.cycleNodes.has(n.id));
@@ -109,7 +134,7 @@
         const nm = commonName(info, fn);
         if (/^(?:\(\d*Z\)|cis)-/i.test(nm)) return { possible: true, label: 'Yes — (Z) / cis isomer' };
         if (/^(?:\(\d*E\)|trans)-/i.test(nm)) return { possible: true, label: 'Yes — (E) / trans isomer' };
-        return { possible: true, label: 'Yes — cis/trans (E/Z) possible' };
+        return { possible: true, label: 'Yes — (E)/(Z) cis/trans possible' };
       }
     }
     return { possible: false, label: 'No (identical groups on C=)' };
@@ -166,9 +191,14 @@
     for (const n of info.nodes) {
       const nbs = getNbs(n.id);
       if (HALOGENS.has(n.el) && !nbs.some((x) => x.node.el === 'C' && getNbs(x.id).some((y) => y.order === 2 && y.node.el === 'O'))) add(`Halide (–${n.el})`, 'hal');
-      if (n.el === 'S') {
-        if (isSulfonicSulfur(n.id, getNbs) && nbs.some((x) => x.node.el === 'C')) add('Sulfonic Acid (–SO₃H)', 'oxy');
-        else if (nbs.some((x) => x.node.el === 'H') && nbs.some((x) => x.node.el === 'C')) add('Thiol (–SH)', 'nit');
+      if (n.el === 'S' && !(info.cycleNodes.has(n.id) && ringHets.length)) {
+        const dblOs = nbs.filter((x) => x.order === 2 && x.node.el === 'O').length;
+        const cAtt = nbs.filter((x) => x.node.el === 'C').length;
+        if (isSulfonicSulfur(n.id, getNbs) && cAtt >= 1) add('Sulfonic Acid (–SO₃H)', 'oxy');
+        else if (dblOs === 2 && cAtt === 2) add('Sulfone (R₂SO₂)', 'oxy');
+        else if (dblOs === 1 && cAtt === 2) add('Sulfoxide (R₂S=O)', 'oxy');
+        else if (nbs.some((x) => x.node.el === 'H') && cAtt >= 1) add('Thiol (–SH)', 'nit');
+        else if (cAtt === 2) add('Sulfide / Thioether', 'nit');
       }
       if (n.el === 'N' && !(info.cycleNodes.has(n.id) && ringHets.length)) {
         if (nbs.filter((x) => x.node.el === 'O').length >= 2) add('Nitro (–NO₂)', 'nit');
@@ -232,12 +262,13 @@
     for (const n of info.nodes) if (n.el === 'O' || n.el === 'N' || n.el === 'F') { acceptors++; if (getNbs(n.id).some((x) => x.node.el === 'H')) donors++; }
     const cCount = counts.C || 0, hetCount = (counts.O || 0) + (counts.N || 0) + (counts.F || 0) + (counts.Cl || 0) + (counts.Br || 0) + (counts.S || 0);
     const nm = commonName(info, fn), fgs = detectFunctionalGroups(info, fn).map((x) => x.label);
-    const isTransSym = /^(?:\(1E\)-|trans-)1,2-dichloroethene/i.test(nm) || /^carbon dioxide/i.test(nm) || /^1,4-dioxane/i.test(nm);
+    const isTransSym = /^(?:\(1E\)-|trans-)1,2-dichloroethene/i.test(nm) || /^carbon dioxide/i.test(nm) || /^1,4-dioxane/i.test(nm) || /^1,3,5-trimethylbenzene/i.test(nm);
     const polar = !isTransSym && (hetCount > 0);
     const hBond = donors > 0 ? `Donor (${donors}) & Acc (${acceptors})` : acceptors > 0 ? `Acceptor (${acceptors})` : 'None (London)';
 
     let solubility = 'Oil / Nonpolar';
     if (fgs.some((x) => /Acyl Halide|Acid Anhydride/.test(x))) solubility = 'Reacts w/ H₂O (Hydrolyzes)';
+    else if (fgs.includes('Carboxylic Acid') && fgs.some((x) => /Amine/.test(x))) solubility = 'Highly Soluble (Zwitterion)';
     else if (donors > 0 && cCount <= 4) solubility = 'Miscible in H₂O';
     else if ((donors > 0 && cCount <= 7) || (acceptors > 0 && cCount <= 5)) solubility = 'Partial H₂O';
     else if (!polar) solubility = 'Insoluble in H₂O';
@@ -245,12 +276,18 @@
     let pKa = 'Neutral (pKₐ > 40)';
     if (/Sulfuric|Nitric|Hydrochloric|Hydrobromic|Hydroiodic/i.test(nm)) pKa = 'Strong Acid (pKₐ < 0)';
     else if (fgs.includes('Sulfonic Acid (–SO₃H)')) pKa = 'Strong Organic Acid (pKₐ ≈ −2.8)';
+    else if (fgs.includes('Carboxylic Acid') && fgs.some((x) => /Amine/.test(x))) pKa = 'Zwitterion (pKₐ₁ ≈ 2.3 / pKₐ₂ ≈ 9.6)';
     else if (fgs.includes('Carboxylic Acid') && (counts.F || 0) >= 2) pKa = 'Strong Organic Acid (pKₐ ≈ 0.2–1.3)';
-    else if (/Oxalic acid/i.test(nm)) pKa = 'Moderately Strong (pKₐ₁ ≈ 1.3)';
-    else if (/Formic|Methanoic acid/i.test(nm)) pKa = 'Weak Acid (pKₐ ≈ 3.8)';
+    else if (/Trichloroacetic acid/i.test(nm)) pKa = 'Strong Organic Acid (pKₐ ≈ 0.66)';
+    else if (/Chloroacetic acid/i.test(nm)) pKa = 'Inductive Acid (pKₐ ≈ 2.86)';
+    else if (/2-Hydroxybenzoic acid|Salicylic/i.test(nm)) pKa = 'H-Bond Stabilized (pKₐ ≈ 2.97)';
+    else if (/Oxalic acid/i.test(nm)) pKa = 'Moderately Strong (pKₐ₁ ≈ 1.25)';
+    else if (/Formic|Methanoic acid/i.test(nm)) pKa = 'Weak Acid (pKₐ ≈ 3.75)';
+    else if (/Benzoic acid/i.test(nm)) pKa = 'Weak Acid (pKₐ ≈ 4.20)';
     else if (fgs.includes('Carboxylic Acid')) pKa = 'Weak Acid (pKₐ ≈ 4.8)';
     else if (fgs.includes('Carbonic Acid')) pKa = 'Weak Acid (pKₐ ≈ 6.4)';
-    else if (fgs.includes('Phenol (Ar–OH)')) pKa = 'Very Weak Acid (pKₐ ≈ 10)';
+    else if (/1H-Imidazole/i.test(nm)) pKa = 'Buffer Base (pKₐH ≈ 6.95)';
+    else if (fgs.includes('Phenol (Ar–OH)')) pKa = 'Very Weak Acid (pKₐ ≈ 10.0)';
     else if (fgs.includes('Thiol (–SH)')) pKa = 'Weak Acid (pKₐ ≈ 10.5)';
     else if (/Pyridine/i.test(nm)) pKa = 'Weak Base (pKₐH ≈ 5.2)';
     else if (fgs.some((x) => /Amine/.test(x)) || nm === 'Ammonia') pKa = 'Weak Base (pKᵦ ≈ 3–4)';
@@ -370,13 +407,11 @@
       const d0 = degIn(rootC);
       if (d0 === 3) return 'tert-butyl';
       if (d0 === 2) return 'butan-2-yl';
-      // Check for 2-methylpropyl (isobutyl): rootC - CH(CH3)2
       const nxt = (cAdj.get(rootC) || []).find((x) => set.has(x.to));
       if (nxt && degIn(nxt.to) === 3) return '2-methylpropyl';
       return 'butyl';
     }
     if (n === 5) {
-      // Check for 3-methylbutyl (isoamyl): rootC - CH2 - CH(CH3)2
       if (degIn(rootC) === 1) {
         const c2 = (cAdj.get(rootC) || []).find((x) => set.has(x.to));
         if (c2 && degIn(c2.to) === 2) {
@@ -388,6 +423,11 @@
     }
     return n <= 20 ? `${ROOTS[n]}yl` : `${n}C-alkyl`;
   }
+  function wrapComplexPrefix(name) {
+    if (/^\(.+\)$/.test(name)) return name;
+    if (/^(?:propan-2-yl|butan-2-yl|2-methylpropyl|3-methylbutyl)$/.test(name)) return `(${name})`;
+    return name;
+  }
   function enumeratePaths(cIdList, cAdj, allowed) {
     const paths = []; let steps = 0;
     function dfs(u, path, seen) {
@@ -398,15 +438,27 @@
     return paths;
   }
 
-  function detectAlkeneCisTrans(seq, dblLocants, getNbs, info, fn) {
+  // Blue Book P-93.4.2.1 — CIP (E)/(Z) Alkene Stereodescriptor
+  function detectAlkeneStereo(seq, dblLocants, getNbs, info, fn) {
     if (dblLocants.length !== 1) return '';
-    const idx = dblLocants[0] - 1, c1 = getN(info, fn, seq[idx]), c2 = getN(info, fn, seq[idx + 1]);
+    const loc = dblLocants[0], idx = loc - 1, c1 = getN(info, fn, seq[idx]), c2 = getN(info, fn, seq[idx + 1]);
     if (!c1 || !c2) return '';
-    const n1 = getNbs(c1.id).filter((x) => x.id !== c2.id && x.node.el !== 'H'), n2 = getNbs(c2.id).filter((x) => x.id !== c1.id && x.node.el !== 'H');
-    if (n1.length !== 1 || n2.length !== 1) return '';
-    const p1 = n1[0].node, p2 = n2[0].node, vx = c2.c - c1.c, vy = c2.r - c1.r;
+    const g1 = getNbs(c1.id).filter((x) => x.id !== c2.id), g2 = getNbs(c2.id).filter((x) => x.id !== c1.id);
+    if (g1.length !== 2 || g2.length !== 2) return '';
+    const s1a = branchSig(g1[0].id, c1.id, info, fn, 5, new Set([c1.id, c2.id]));
+    const s1b = branchSig(g1[1].id, c1.id, info, fn, 5, new Set([c1.id, c2.id]));
+    const s2a = branchSig(g2[0].id, c2.id, info, fn, 5, new Set([c1.id, c2.id]));
+    const s2b = branchSig(g2[1].id, c2.id, info, fn, 5, new Set([c1.id, c2.id]));
+    if (s1a === s1b || s2a === s2b) return '';
+
+    const k1a = cipRankKey(g1[0].id, c1.id, getNbs), k1b = cipRankKey(g1[1].id, c1.id, getNbs);
+    const k2a = cipRankKey(g2[0].id, c2.id, getNbs), k2b = cipRankKey(g2[1].id, c2.id, getNbs);
+    const p1 = (cmpArr(k1a, k1b) >= 0 ? g1[0] : g1[1]).node;
+    const p2 = (cmpArr(k2a, k2b) >= 0 ? g2[0] : g2[1]).node;
+    const vx = c2.c - c1.c, vy = c2.r - c1.r;
     const cr1 = vx * (p1.r - c1.r) - vy * (p1.c - c1.c), cr2 = vx * (p2.r - c2.r) - vy * (p2.c - c2.c);
-    return (cr1 === 0 || cr2 === 0) ? '' : (cr1 * cr2 > 0 ? 'cis-' : 'trans-');
+    if (cr1 === 0 || cr2 === 0) return '';
+    return cr1 * cr2 > 0 ? `(${loc}Z)-` : `(${loc}E)-`;
   }
 
   function nameHeterocycleOrPolycyclic(info, fn) {
@@ -419,26 +471,34 @@
       if (ringHets.length === 1) {
         const hEl = ringHets[0].el, sz = ringNodes.length;
         if (sz === 3 && hEl === 'O' && dbl === 0) return { name: smartDisplayAlias('Oxirane'), chainIds:hIds, parts:[{text:'ox',role:'prefix',desc:'Oxygen heteroatom'},{text:'irane',role:'root',desc:'3-membered saturated ring (PIN)'}] };
+        if (sz === 3 && hEl === 'N' && dbl === 0) return { name:'Aziridine', chainIds:hIds, parts:[{text:'az',role:'prefix',desc:'Nitrogen heteroatom'},{text:'iridine',role:'root',desc:'3-membered saturated N-ring (PIN)'}] };
+        if (sz === 3 && hEl === 'S' && dbl === 0) return { name:'Thiirane', chainIds:hIds, parts:[{text:'thi',role:'prefix',desc:'Sulfur heteroatom'},{text:'irane',role:'root',desc:'3-membered saturated S-ring (PIN)'}] };
         if (sz === 4 && hEl === 'O' && dbl === 0) return { name:'Oxetane', chainIds:hIds, parts:[{text:'ox',role:'prefix',desc:'O heteroatom'},{text:'etane',role:'root',desc:'4-membered saturated ring'}] };
+        if (sz === 4 && hEl === 'N' && dbl === 0) return { name:'Azetidine', chainIds:hIds, parts:[{text:'az',role:'prefix',desc:'N heteroatom'},{text:'etidine',role:'root',desc:'4-membered saturated N-ring'}] };
         if (sz === 5 && hEl === 'O' && dbl === 0) return { name: smartDisplayAlias('Oxolane'), chainIds:hIds, parts:[{text:'ox',role:'prefix',desc:'O heteroatom'},{text:'olane',role:'root',desc:'5-membered saturated ring (THF)'}] };
+        if (sz === 5 && hEl === 'S' && dbl === 0) return { name:'Thiolane', chainIds:hIds, parts:[{text:'thi',role:'prefix',desc:'S heteroatom'},{text:'olane',role:'root',desc:'5-membered saturated S-ring (PIN)'}] };
         if (sz === 5 && hEl === 'O' && dbl === 2) return { name:'Furan', chainIds:hIds, parts:[{text:'Furan',role:'root',desc:'5-membered aromatic O-ring (PIN)'}] };
         if (sz === 5 && hEl === 'S' && dbl === 2) return { name:'Thiophene', chainIds:hIds, parts:[{text:'Thiophene',role:'root',desc:'5-membered aromatic S-ring (PIN)'}] };
         if (sz === 5 && hEl === 'N' && dbl === 2) return { name:'1H-Pyrrole', chainIds:hIds, parts:[{text:'1H-',role:'prefix',desc:'Indicated hydrogen at N-1 (P-14.7.1)'},{text:'pyrrole',role:'root',desc:'5-membered aromatic N-ring (PIN)'}] };
-        if (sz === 5 && hEl === 'N' && dbl === 0) return { name:'Pyrrolidine', chainIds:hIds, parts:[{text:'Pyrrolidine',role:'root',desc:'5-membered saturated N-ring'}] };
+        if (sz === 5 && hEl === 'N' && dbl === 0) return { name:'Pyrrolidine', chainIds:hIds, parts:[{text:'Pyrrolidine',role:'root',desc:'5-membered saturated N-ring (PIN)'}] };
         if (sz === 6 && hEl === 'O' && dbl === 0) return { name: smartDisplayAlias('Oxane'), chainIds:hIds, parts:[{text:'ox',role:'prefix',desc:'O heteroatom'},{text:'ane',role:'root',desc:'6-membered saturated ring (PIN)'}] };
+        if (sz === 6 && hEl === 'S' && dbl === 0) return { name:'Thiane', chainIds:hIds, parts:[{text:'thi',role:'prefix',desc:'S heteroatom'},{text:'ane',role:'root',desc:'6-membered saturated S-ring (PIN)'}] };
         if (sz === 6 && hEl === 'O' && dbl === 2) return { name:'2H-Pyran', chainIds:hIds, parts:[{text:'2H-',role:'prefix',desc:'Indicated hydrogen (P-13.2.2.3)'},{text:'pyran',role:'root',desc:'6-membered unsaturated O-ring (PIN)'}] };
         if (sz === 6 && hEl === 'S' && dbl === 2) return { name:'2H-Thiopyran', chainIds:hIds, parts:[{text:'2H-',role:'prefix',desc:'Indicated hydrogen'},{text:'thiopyran',role:'root',desc:'S-replacement of 2H-pyran (PIN)'}] };
         if (sz === 6 && hEl === 'N' && dbl === 3) return { name:'Pyridine', chainIds:hIds, parts:[{text:'Pyridine',role:'root',desc:'6-membered aromatic N-ring (PIN)'}] };
-        if (sz === 6 && hEl === 'N' && dbl === 0) return { name:'Piperidine', chainIds:hIds, parts:[{text:'Piperidine',role:'root',desc:'6-membered saturated N-ring'}] };
+        if (sz === 6 && hEl === 'N' && dbl === 0) return { name:'Piperidine', chainIds:hIds, parts:[{text:'Piperidine',role:'root',desc:'6-membered saturated N-ring (PIN)'}] };
       } else if (ringHets.length === 2) {
         const h1 = ringHets[0].id, h2 = ringHets[1].id, dist = new Map([[h1, 0]]), q = [h1];
         while (q.length) { const u = q.shift(); for (const nb of (info.adj.get(u) || [])) if (info.cycleNodes.has(nb.to) && !dist.has(nb.to)) { dist.set(nb.to, dist.get(u) + 1); q.push(nb.to); } }
         const d = dist.get(h2);
         const hEls = new Set(ringHets.map((x) => x.el));
-        if (ringNodes.length === 5 && dbl === 2 && d === 2) {
-          if (ringHets.every((x) => x.el === 'N')) return { name:'1H-Imidazole', chainIds:hIds, parts:[{text:'1H-',role:'prefix',desc:'Indicated hydrogen at N-1'},{text:'imidazole',role:'root',desc:'1,3-Diazole aromatic ring (PIN)'}] };
-          if (hEls.has('O') && hEls.has('N')) return { name:'1,3-Oxazole', chainIds:hIds, parts:[{text:'1,3-',role:'prefix',desc:'O-1, N-3 positions'},{text:'oxazole',role:'root',desc:'5-membered O,N-aromatic ring (PIN)'}] };
-          if (hEls.has('S') && hEls.has('N')) return { name:'1,3-Thiazole', chainIds:hIds, parts:[{text:'1,3-',role:'prefix',desc:'S-1, N-3 positions'},{text:'thiazole',role:'root',desc:'5-membered S,N-aromatic ring (PIN)'}] };
+        if (ringNodes.length === 5 && dbl === 2) {
+          if (d === 2 && ringHets.every((x) => x.el === 'N')) return { name:'1H-Imidazole', chainIds:hIds, parts:[{text:'1H-',role:'prefix',desc:'Indicated hydrogen at N-1'},{text:'imidazole',role:'root',desc:'1,3-Diazole aromatic ring (PIN)'}] };
+          if (d === 1 && ringHets.every((x) => x.el === 'N')) return { name:'1H-Pyrazole', chainIds:hIds, parts:[{text:'1H-',role:'prefix',desc:'Indicated hydrogen at N-1'},{text:'pyrazole',role:'root',desc:'1,2-Diazole aromatic ring (PIN)'}] };
+          if (d === 2 && hEls.has('O') && hEls.has('N')) return { name:'1,3-Oxazole', chainIds:hIds, parts:[{text:'1,3-',role:'prefix',desc:'O-1, N-3 positions'},{text:'oxazole',role:'root',desc:'5-membered O,N-aromatic ring (PIN)'}] };
+          if (d === 1 && hEls.has('O') && hEls.has('N')) return { name:'1,2-Oxazole', chainIds:hIds, parts:[{text:'1,2-',role:'prefix',desc:'O-1, N-2 positions'},{text:'oxazole',role:'root',desc:'Isoxazole aromatic ring (PIN)'}] };
+          if (d === 2 && hEls.has('S') && hEls.has('N')) return { name:'1,3-Thiazole', chainIds:hIds, parts:[{text:'1,3-',role:'prefix',desc:'S-1, N-3 positions'},{text:'thiazole',role:'root',desc:'5-membered S,N-aromatic ring (PIN)'}] };
+          if (d === 1 && hEls.has('S') && hEls.has('N')) return { name:'1,2-Thiazole', chainIds:hIds, parts:[{text:'1,2-',role:'prefix',desc:'S-1, N-2 positions'},{text:'thiazole',role:'root',desc:'Isothiazole aromatic ring (PIN)'}] };
         }
         if (ringNodes.length === 6 && dbl === 3 && ringHets.every((x) => x.el === 'N')) {
           if (d === 3) return { name:'Pyrazine', chainIds:hIds, parts:[{text:'Pyrazine',role:'root',desc:'1,4-Diazine ring (P-14.3.4.3 PIN)'}] };
@@ -447,6 +507,7 @@
         }
         if (ringNodes.length === 6 && dbl === 0 && d === 3) {
           if (ringHets.every((x) => x.el === 'O')) return { name:'1,4-Dioxane', chainIds:hIds, parts:[{text:'1,4-',role:'prefix',desc:'Symmetric O-1, O-4 positions'},{text:'dioxane',role:'root',desc:'6-membered cyclic diether (PIN)'}] };
+          if (ringHets.every((x) => x.el === 'N')) return { name:'Piperazine', chainIds:hIds, parts:[{text:'Piperazine',role:'root',desc:'1,4-Diazinane saturated ring (PIN)'}] };
           if (hEls.has('O') && hEls.has('N')) return { name:'Morpholine', chainIds:hIds, parts:[{text:'Morpholine',role:'root',desc:'1,4-Oxazinane saturated ring (PIN)'}] };
         }
       }
@@ -470,7 +531,6 @@
     return null;
   }
 
-  // Blue Book P-15.4 / P-51.4 — Skeletal replacement ('a') nomenclature for unbranched heteroacyclic chains (≥ 2 internal heteroatoms)
   function detectSkeletalReplacementChain(info, fn) {
     if (info.rings > 0) return null;
     const heavy = info.nodes.filter((n) => n.el !== 'H');
@@ -597,18 +657,20 @@
             if (el === 'C') {
               const cn = getNbs(nb.id).filter((y) => y.id !== cId), dblO = cn.find((y) => y.order === 2 && y.node.el === 'O'), sglO = cn.find((y) => y.order === 1 && y.node.el === 'O');
               const halOnC = cn.find((y) => y.order === 1 && HALOGENS.has(y.node.el));
+              const nh2OnC = cn.find((y) => y.order === 1 && y.node.el === 'N' && getNbs(y.id).every((z) => z.id === nb.id || z.node.el === 'H'));
               if (dblO && halOnC) return { name:`${HAL_IDE[halOnC.node.el].replace(/ide$/, 'o')}carbonyl`, parent:`benzoyl ${HAL_IDE[halOnC.node.el]}`, prio:9.2 };
               if (dblO && sglO) {
                 const oR = getNbs(sglO.id).filter((y) => y.id !== nb.id);
                 if (oR.some((y) => y.node.el === 'H')) return { name:'carboxy', parent:'benzoic acid', isCarboxy:true, prio:10 };
                 if (oR.length === 1 && oR[0].node.el === 'C') { const an = nameAlkyl(oR[0].id, sglO.id, cAdj); return { name:`${an}oxycarbonyl`, esterAlkyl:an, parent:'benzoate', prio:9 }; }
               }
+              if (dblO && nh2OnC) return { name:'carbamoyl', parent:'benzamide', prio:8.5 };
               if (cn.some((y) => y.order === 3 && y.node.el === 'N')) return { name:'cyano', parent:'benzonitrile', prio:8 };
               if (dblO && cn.some((y) => y.node.el === 'H')) return { name:'formyl', parent:'benzaldehyde', prio:7 };
               if (dblO && cn.some((y) => y.node.el === 'C') && collectSubtree(nb.id, cId, cAdj).size === 2) return { name:'acetyl', parent:'1-phenylethan-1-one', isAcetophenone:true, prio:6.5 };
               if (sglO && getNbs(sglO.id).some((y) => y.node.el === 'H') && collectSubtree(nb.id, cId, cAdj).size === 1) return { name:'hydroxymethyl', parent:'phenylmethanol', prio:5.5 };
               const alk = nameAlkyl(nb.id, cId, cAdj);
-              return { name: alk, parent: alk === 'methyl' ? 'toluene' : (alk === 'ethenyl' ? 'ethenylbenzene' : null), prio:3 };
+              return { name: wrapComplexPrefix(alk), parent: alk === 'methyl' ? 'toluene' : (alk === 'ethenyl' ? 'ethenylbenzene' : null), prio:3 };
             }
             return { name: el.toLowerCase(), prio:0 };
           };
@@ -651,7 +713,11 @@
               return { name: smartDisplayAlias(raw), chainIds, parts:[{text:raw, role:'root', desc:'Monosubstituted aromatic (PIN)'}] };
             }
             const grp = new Map(); best.items.forEach((it) => { if (!grp.has(it.name)) grp.set(it.name, []); grp.get(it.name).push(it.loc); });
-            const pref = [...grp.keys()].sort((a, b) => a.replace(/^\(|\)$/g, '').localeCompare(b.replace(/^\(|\)$/g, ''))).map((nm) => { const ls = grp.get(nm).sort((a, b) => a - b); return `${ls.join(',')}-${ls.length > 1 ? GREEK[ls.length] : ''}${nm}`; }).join('-');
+            const pref = [...grp.keys()].sort((a, b) => a.replace(/^\(|\)$/g, '').localeCompare(b.replace(/^\(|\)$/g, ''))).map((nm) => {
+              const ls = grp.get(nm).sort((a, b) => a - b);
+              const omitMono = allFlat.length === 1 && ls.length === 1 && !best.at1.esterAlkyl;
+              return omitMono ? nm : `${ls.join(',')}-${ls.length > 1 ? GREEK[ls.length] : ''}${nm}`;
+            }).join('-');
             const raw = best.at1.esterAlkyl ? `${cap(best.at1.esterAlkyl)} ${pref}${best.pWord}` : cap(`${pref}${best.pWord}`);
             const ann = smartDisplayAlias(raw);
             let finalName = ann;
@@ -662,7 +728,7 @@
       }
     }
 
-    // Acyclic Esters & Diesters (P-65.6.3.2.1 — supports saturated, unsaturated & branched acyls)
+    // Acyclic Esters & Diesters (P-65.6.3.2.1)
     const esterOs = nodes.filter((oNode) => {
       if (oNode.el !== 'O') return false;
       const oNbs = getNbs(oNode.id);
@@ -718,8 +784,7 @@
       if (acylC && nCbs.length >= 2) {
         const acSet = collectSubtree(acylC.id, nn.id, cAdj), alks = nCbs.filter((x) => x.id !== acylC.id).map((x) => nameAlkyl(x.id, nn.id, cAdj)).sort();
         if (acSet.size <= 12) {
-          const isDMF = acSet.size === 1 && alks.length === 2 && alks[0] === 'methyl' && alks[1] === 'methyl';
-          const nPref = isDMF ? 'dimethyl' : (alks.length === 2 && alks[0] === alks[1] ? `N,N-di${alks[0]}` : alks.map((a) => `N-${a}`).join('-'));
+          const nPref = alks.length === 2 && alks[0] === alks[1] ? `N,N-di${alks[0]}` : alks.map((a) => `N-${a}`).join('-');
           const parentAmide = acSet.size === 1 ? 'formamide' : acSet.size === 2 ? 'acetamide' : `${ROOTS[acSet.size]}anamide`;
           const raw = cap(`${nPref}${parentAmide}`);
           return { name: smartDisplayAlias(raw), chainIds:[...acSet], parts:[{text:nPref,role:'prefix',desc:'Amide N-substituent(s)'},{text:parentAmide,role:'root',desc:'Retained amide PIN'}] };
@@ -757,7 +822,6 @@
     let topPrio = 0, topType = null, topExtra = null;
     for (const list of fgMap.values()) for (const f of list) if (f.prio > topPrio) { topPrio = f.prio; topType = f.type; topExtra = f; }
 
-    // Skeletal replacement ('a') nomenclature for polyethers/heteroacyclic chains when no senior FG
     if (topPrio === 0) {
       const aRes = detectSkeletalReplacementChain(info, fn);
       if (aRes) return aRes;
@@ -781,7 +845,7 @@
       }
     }
 
-    // Parent Selection: IUPAC 2013 Change 9(a) & P-44.3 — Chain Length beats Unsaturation!
+    // Parent Selection: IUPAC 2013 P-44.3 — Chain Length beats Unsaturation!
     let parentPath = null, isCyclic = false;
     if (info.rings === 1 && ringCarbons.length >= 3 && ringCarbons.length <= 10 && (topPrio === 0 || ringCarbons.some((c) => fgMap.get(c.id).some((f) => f.type === topType)))) {
       const rSet = new Set(ringCarbons.map((n) => n.id)), rOrd = [ringCarbons[0].id]; let prev = -1, cur = ringCarbons[0].id;
@@ -830,17 +894,17 @@
           else if (el === 'S' && nb.order === 1 && getNbs(nb.id).some((y) => y.node.el === 'H')) subs.push({ loc, name:'sulfanyl' });
           else if (el === 'N' && nb.order === 2) subs.push({ loc, name:'imino' });
           else if (el === 'N' && nb.order === 1) { const nn = getNbs(nb.id).filter((y) => y.id !== cid); subs.push({ loc, name:nn.filter((y) => y.node.el === 'O').length === 2 ? 'nitro' : 'amino' }); }
-          else if (el === 'C') { const cn = getNbs(nb.id).filter((y) => y.id !== cid); subs.push({ loc, name:cn.some((y) => y.order === 3 && y.node.el === 'N') ? 'cyano' : nameAlkyl(nb.id, cid, cAdj) }); }
+          else if (el === 'C') { const cn = getNbs(nb.id).filter((y) => y.id !== cid); subs.push({ loc, name:cn.some((y) => y.order === 3 && y.node.el === 'N') ? 'cyano' : wrapComplexPrefix(nameAlkyl(nb.id, cid, cAdj)) }); }
         }
       }
-      const alphaLocs = subs.slice().sort((a, b) => a.name.replace(/^(tert|sec)-/, '').localeCompare(b.name.replace(/^(tert|sec)-/, '')) || a.loc - b.loc).map((s) => s.loc);
+      const alphaLocs = subs.slice().sort((a, b) => a.name.replace(/^\(|\)$|^(tert|sec)-/g, '').localeCompare(b.name.replace(/^\(|\)$|^(tert|sec)-/g, '')) || a.loc - b.loc).map((s) => s.loc);
       const data = { pfgLoc, dblLoc, trpLoc, allMult:[...dblLoc, ...trpLoc].sort((a, b) => a - b), subs, subLocs:subs.map((s) => s.loc).sort((a, b) => a - b), alphaLocs };
       if (!bestData || cmpArr(data.pfgLoc, bestData.pfgLoc) < 0 || (cmpArr(data.pfgLoc, bestData.pfgLoc) === 0 && (cmpArr(data.allMult, bestData.allMult) < 0 || (cmpArr(data.allMult, bestData.allMult) === 0 && (cmpArr(data.dblLoc, bestData.dblLoc) < 0 || (cmpArr(data.dblLoc, bestData.dblLoc) === 0 && (cmpArr(data.subLocs, bestData.subLocs) < 0 || (cmpArr(data.subLocs, bestData.subLocs) === 0 && cmpArr(data.alphaLocs, bestData.alphaLocs) < 0)))))))) { bestData = data; bestSeq = seq; }
     }
 
     const L = bestSeq.length, rootWord = (isCyclic ? 'cyclo' : '') + (ROOTS[L] || `${L}C-`);
     const subGrp = new Map(); bestData.subs.forEach((s) => { if (!subGrp.has(s.name)) subGrp.set(s.name, []); subGrp.get(s.name).push(s.loc); });
-    const sortedSubs = [...subGrp.keys()].sort((a, b) => a.replace(/^(tert|sec)-/, '').localeCompare(b.replace(/^(tert|sec)-/, '')));
+    const sortedSubs = [...subGrp.keys()].sort((a, b) => a.replace(/^\(|\)$|^(tert|sec)-/g, '').localeCompare(b.replace(/^\(|\)$|^(tert|sec)-/g, '')));
 
     const parentHasRemainingH = bestSeq.some((cid) => !(topType && ['carboxylic_acid','aldehyde','amide','acyl_halide','nitrile'].includes(topType) && fgMap.get(cid).some((f) => f.type === topType)) && getNbs(cid).some((nb) => nb.node.el === 'H'));
     const substitutableLocants = bestSeq.map((cid, i) => (topType && ['carboxylic_acid','aldehyde','amide','acyl_halide','nitrile'].includes(topType) && fgMap.get(cid).some((f) => f.type === topType)) ? null : i + 1).filter(Boolean);
@@ -854,7 +918,6 @@
     });
     let prefStr = ''; prefParts.forEach((p, i) => { prefStr += (i > 0 && /^\d/.test(p) ? '-' : '') + p; });
 
-    // Oximes: R-CH=N-OH -> N-hydroxyalkan-1-imine (P-15.2.2 PIN)
     if (topType === 'imine' && topExtra && topExtra.nId !== undefined) {
       const nOn = getNbs(topExtra.nId).find((x) => x.order === 1 && x.node.el === 'O' && getNbs(x.id).some((y) => y.node.el === 'H'));
       if (nOn) prefStr = prefStr ? `N-hydroxy-${prefStr}` : 'N-hydroxy';
@@ -890,11 +953,11 @@
       }
     }
 
-    const stereo = (!isCyclic && nD === 1 && !nT) ? detectAlkeneCisTrans(bestSeq, bestData.dblLoc, getNbs, info, fn) : '';
+    const stereo = (!isCyclic && nD === 1 && !nT) ? detectAlkeneStereo(bestSeq, bestData.dblLoc, getNbs, info, fn) : '';
     const sufFull = topType ? (sufLoc ? `-${bestData.pfgLoc.join(',')}-${suf}` : suf) : '';
     const rawName = stereo + cap(`${prefStr}${rootWord}${infix}${sufFull}`);
     const parts = [];
-    if (stereo) parts.push({ text:stereo.replace(/-$/, ''), role:'stereo', desc:stereo === 'cis-' ? 'Same-side (Z) isomer' : 'Opposite-side (E) isomer' });
+    if (stereo) parts.push({ text:stereo.replace(/-$/, ''), role:'stereo', desc:stereo.includes('Z') ? 'CIP (Z) / cis — high-priority same side' : 'CIP (E) / trans — high-priority opposite' });
     if (prefStr) parts.push({ text:prefStr, role:'prefix', desc:'Substituents & locants' });
     parts.push({ text:rootWord, role:'root', desc:`${L}-carbon ${isCyclic ? 'ring' : 'chain'}` });
     parts.push({ text:infix, role:'infix', desc:!nD && !nT ? 'Single C–C bonds' : (nD ? 'Double bond' : 'Triple bond') });
@@ -936,6 +999,6 @@
     molecularFormula, commonName, explainName, inspectAtom,
     detectFunctionalGroups, computeMolarMass, computeIHD,
     findChiralCenters, checkCisTransEligibility, predictProperties, lookupCompoundMeta,
-    toSubscript: toSub, toSuperscriptCharge: toSupCharge, version: '4.2.0'
+    toSubscript: toSub, toSuperscriptCharge: toSupCharge, version: '4.3.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);

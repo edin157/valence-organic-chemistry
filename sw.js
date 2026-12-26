@@ -1,9 +1,9 @@
 /**
- * sw.js — Offline-First Service Worker for Valence Chemistry PWA (v20)
- * Synced 1-to-1 with project filenames (render.js, renderer_3d.js, react_data.js,
- * learner_tools.js, ui_guides.js & all Pre-Organic subject modules).
+ * sw.js — Offline-First Service Worker for Valence Chemistry PWA (v21)
+ * Synced 1-to-1 with all project assets including ui_sidebar.js,
+ * complete Pre-Organic subject modules & SKIP_WAITING update trigger.
  */
-const CACHE_NAME = 'valence-hashi-v20';
+const CACHE_NAME = 'valence-hashi-v21';
 const ASSETS = [
   './',
   './index.html',
@@ -33,6 +33,7 @@ const ASSETS = [
   './ui_guides.js',
   './app.js',
   './subj_router.js',
+  './ui_sidebar.js',
   './subj_periodic.js',
   './subj_bonding_vsepr.js',
   './subj_imf_resonance.js',
@@ -62,6 +63,12 @@ self.addEventListener('activate', (ev) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener('message', (ev) => {
+  if (ev.data && ev.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (ev) => {

@@ -1,375 +1,503 @@
 /**
- * subj_bonding_vsepr.js v1.1 — Pre-Organic Foundation #2: VSEPR Shapes, Formal Charge & σ/π Bonds
+ * subj_bonding_vsepr.js v2.0 — Pre-Organic Foundation #2: VSEPR (2D ↔ 3D), Formal Charge & σ/π Bonds
  * Registers cleanly via ChemSubjects (order: 20). 100% offline & Paper/Dark theme aware.
- * Upgrades in v1.1:
- *  - Smooth in-place slider updates for σ vs. π rotation (no innerHTML rebuild / thumb lag)
- *  - Live Paper/Dark theme observer to refresh SVGs immediately on theme toggle
- *  - Smarter VSEPR +/- domain stepper (steps cleanly across SN 6) & proper AXₙEₘ subscripts
  */
 (function (global) {
   'use strict';
 
-  const toSub = (n) => String(n).split('').map((c) => '₀₁₂₃₄₅₆₇₈₉'[Number(c)] || c).join('');
-
   const VSEPR_TABLE = {
-    '2-0': { name:'Linear', th:'เส้นตรง', hyb:'sp', angle:'180°', eGeom:'Linear', ex:'CO₂, C₂H₂, BeCl₂', mol:'CO2',
-      note:'Two electron domains repel to opposite sides (180°). Every alkyne carbon (–C≡C–) has this linear sp geometry.' },
-    '3-0': { name:'Trigonal Planar', th:'สามเหลี่ยมแบนราบ', hyb:'sp²', angle:'120°', eGeom:'Trigonal Planar', ex:'BF₃, C₂H₄, H₂CO', mol:'Ethene',
-      note:'Flat 120° triangle. Every alkene (C=C), carbonyl (C=O), and carbocation (R₃C⁺) adopts this trigonal planar shape.' },
-    '2-1': { name:'Bent (V-Shaped)', th:'มุมงอ', hyb:'sp²', angle:'~119°', eGeom:'Trigonal Planar', ex:'SO₂, O₃, NO₂⁻', mol:'Ozone',
-      note:'One lone pair pushes the two bonds slightly closer than 120° because lone pairs occupy wider space than bonding pairs.' },
-    '4-0': { name:'Tetrahedral', th:'ทรงสี่หน้า', hyb:'sp³', angle:'109.5°', eGeom:'Tetrahedral', ex:'CH₄, CCl₄, NH₄⁺', mol:'Methane',
-      note:'3D tetrahedron — the foundation of all saturated alkanes! That is why carbon chains zig-zag instead of lying flat.' },
-    '3-1': { name:'Trigonal Pyramidal', th:'พีระมิดฐานสามเหลี่ยม', hyb:'sp³', angle:'~107°', eGeom:'Tetrahedral', ex:'NH₃, R–NH₂, H₃O⁺', mol:'Ammonia',
-      note:'1 lone pair on N compresses the H–N–H angle from 109.5° down to 107° (all amines R–NH₂ share this pyramid shape).' },
-    '2-2': { name:'Bent (Angular)', th:'มุมงอ', hyb:'sp³', angle:'~104.5°', eGeom:'Tetrahedral', ex:'H₂O, R–OH, R–O–R', mol:'Water',
-      note:'2 lone pairs squeeze the angle down to 104.5° — making water, alcohols (–OH), and ethers bent and polar!' },
-    '5-0': { name:'Trigonal Bipyramidal', th:'พีระมิดคู่ฐานสามเหลี่ยม', hyb:'sp³d', angle:'90° / 120°', eGeom:'Trigonal Bipyramidal', ex:'PCl₅, PF₅', mol:'',
-      note:'Expanded octet (Period 3+): 3 equatorial bonds at 120° and 2 axial bonds at 90°.' },
-    '4-1': { name:'Seesaw', th:'ทรงกระดานหก', hyb:'sp³d', angle:'<90° / <120°', eGeom:'Trigonal Bipyramidal', ex:'SF₄', mol:'',
-      note:'The lone pair always enters an equatorial position (120° room) to minimize 90° electron-pair repulsions.' },
-    '3-2': { name:'T-Shaped', th:'รูปตัวที', hyb:'sp³d', angle:'<90°', eGeom:'Trigonal Bipyramidal', ex:'ClF₃, BrF₃', mol:'',
-      note:'Two equatorial lone pairs leave the three remaining bonds in a tight T-shape.' },
-    '2-3': { name:'Linear', th:'เส้นตรง', hyb:'sp³d', angle:'180°', eGeom:'Trigonal Bipyramidal', ex:'XeF₂, I₃⁻', mol:'',
-      note:'Three equatorial lone pairs form a symmetric ring around the waist, forcing the 2 bonds straight apart (180°).' },
-    '6-0': { name:'Octahedral', th:'ทรงแปดหน้า', hyb:'sp³d²', angle:'90°', eGeom:'Octahedral', ex:'SF₆, PF₆⁻', mol:'',
-      note:'Highly symmetric 90° arrangement common in Period 3+ fluorides and transition-metal complexes.' },
-    '5-1': { name:'Square Pyramidal', th:'พีระมิดฐานสี่เหลี่ยม', hyb:'sp³d²', angle:'~89°', eGeom:'Octahedral', ex:'BrF₅, IF₅', mol:'',
-      note:'One lone pair at the base pushes the four equatorial bonds slightly upward (<90°).' },
-    '4-2': { name:'Square Planar', th:'สี่เหลี่ยมแบนราบ', hyb:'sp³d²', angle:'90°', eGeom:'Octahedral', ex:'XeF₄, [PtCl₄]²⁻', mol:'',
-      note:'Two lone pairs sit 180° apart (top & bottom), leaving 4 bonds flat in a 90° square.' }
+    '2-0': { name:'Linear', th:'เส้นตรง', hyb:'sp', angle:'180°', ex:'CO₂, BeCl₂, HC≡CH', open:'CO2',
+      short:'2 bonding groups push 180° apart into a straight line.',
+      info:'Steric Number 2 (AX₂) uses sp hybridization. With zero lone pairs, the two electron domains maximize distance at 180°. All alkynes (C≡C) and CO₂ share this linear geometry.' },
+    '3-0': { name:'Trigonal Planar', th:'สามเหลี่ยมแบนราบ', hyb:'sp²', angle:'120°', ex:'BF₃, H₂C=O, C=C', open:'Formaldehyde',
+      short:'3 bonding groups lie flat in one plane at 120°.',
+      info:'Steric Number 3 (AX₃) uses sp² hybridization with an unhybridized p orbital perpendicular to the plane. Every alkene carbon and carbonyl (C=O) is flat trigonal planar.' },
+    '2-1': { name:'Bent (V-Shaped)', th:'มุมงอ', hyb:'sp²', angle:'~117° (<120°)', ex:'SO₂, O₃, Carbenes', open:'SO2',
+      short:'1 lone pair pushes the 2 bonds slightly below 120°.',
+      info:'AX₂E has 3 electron domains (sp²), so the electron geometry is trigonal planar, but the lone pair occupies wider angular space and compresses the bond angle below 120°.' },
+    '4-0': { name:'Tetrahedral', th:'ทรงสี่หน้า', hyb:'sp³', angle:'109.5°', ex:'CH₄, CCl₄, NH₄⁺', open:'Methane',
+      short:'4 identical bonds spread in 3D space at 109.5°.',
+      info:'AX₄ (sp³) is the foundational 3D shape of saturated organic carbon. In 2D drawings, a solid wedge points toward you and a dashed bond points away.' },
+    '3-1': { name:'Trigonal Pyramidal', th:'พีระมิดฐานสามเหลี่ยม', hyb:'sp³', angle:'~107°', ex:'NH₃, PCl₃, R–NH₂', open:'Ammonia',
+      short:'1 top lone pair pushes the 3 bonds downward into a pyramid.',
+      info:'AX₃E has 4 electron domains (tetrahedral electron geometry). Lone-pair repulsion compresses the H–N–H angle from 109.5° down to 107°.' },
+    '2-2': { name:'Bent (Tetrahedral)', th:'มุมงอ', hyb:'sp³', angle:'~104.5°', ex:'H₂O, R–OH, R–O–R', open:'Water',
+      short:'2 lone pairs squeeze the 2 bonds down to ~104.5°.',
+      info:'AX₂E₂ has 2 lone pairs on sp³ oxygen. Because LP–LP repulsion > LP–BP > BP–BP, water bends sharply to 104.5°, creating its strong polarity.' },
+    '5-0': { name:'Trigonal Bipyramidal', th:'พีระมิดคู่ฐานสามเหลี่ยม', hyb:'sp³d', angle:'90° & 120°', ex:'PCl₅, PF₅', open:'',
+      short:'2 axial bonds (180°) + 3 equatorial bonds (120°).',
+      info:'AX₅ places 3 equatorial ligands at 120° around the middle and 2 axial ligands at 90° above and below. Equatorial sites have more room than axial sites.' },
+    '4-1': { name:'Seesaw', th:'ไม้กระดานหก', hyb:'sp³d', angle:'<90°, <120°', ex:'SF₄', open:'',
+      short:'1 equatorial lone pair tilts the 4 bonds into a seesaw.',
+      info:'AX₄E puts the lone pair in an equatorial site (only two 90° neighbors instead of three), minimizing electron repulsion.' },
+    '3-2': { name:'T-Shaped', th:'รูปตัว T', hyb:'sp³d', angle:'<90°', ex:'ClF₃, BrF₃', open:'',
+      short:'2 equatorial lone pairs leave 3 bonds in a flat T.',
+      info:'AX₃E₂ places both lone pairs in equatorial positions at 120° from each other, leaving 2 axial + 1 equatorial bond in a T-shape.' },
+    '2-3': { name:'Linear (SN 5)', th:'เส้นตรง', hyb:'sp³d', angle:'180°', ex:'XeF₂, I₃⁻', open:'',
+      short:'3 equatorial lone pairs cancel, leaving 2 axial bonds at 180°.',
+      info:'AX₂E₃ fills all 3 equatorial positions with lone pairs in a 120° ring, forcing the 2 bonding pairs directly opposite at 180°.' },
+    '6-0': { name:'Octahedral', th:'ทรงแปดหน้า', hyb:'sp³d²', angle:'90°', ex:'SF₆, [Fe(CN)₆]³⁻', open:'',
+      short:'6 completely symmetrical bonds all at 90°.',
+      info:'AX₆ places ligands along +x, −x, +y, −y, +z, and −z axes. All 6 positions are geometrically identical.' },
+    '5-1': { name:'Square Pyramidal', th:'พีระมิดฐานสี่เหลี่ยม', hyb:'sp³d²', angle:'~89°', ex:'BrF₅, IF₅', open:'',
+      short:'1 axial lone pair leaves a 4-bond square base + 1 apex.',
+      info:'AX₅E removes one vertex from an octahedron. The lone pair pushes the 4 basal bonds slightly away (~85°–89°).' },
+    '4-2': { name:'Square Planar', th:'สี่เหลี่ยมแบนราบ', hyb:'sp³d²', angle:'90°', ex:'XeF₄, Cisplatin', open:'',
+      short:'2 opposite (trans) lone pairs leave 4 flat bonds at 90°.',
+      info:'AX₄E₂ places the two lone pairs 180° apart (top & bottom) to minimize LP–LP repulsion, leaving a flat 90° square.' }
   };
 
-  const FC_ELEMENTS = {
-    B:  { v:3, p2:true,  name:'Boron' },
-    C:  { v:4, p2:true,  name:'Carbon' },
-    N:  { v:5, p2:true,  name:'Nitrogen' },
-    O:  { v:6, p2:true,  name:'Oxygen' },
-    F:  { v:7, p2:true,  name:'Fluorine' },
-    P:  { v:5, p2:false, name:'Phosphorus' },
-    S:  { v:6, p2:false, name:'Sulfur' },
-    Cl: { v:7, p2:false, name:'Chlorine' }
-  };
-
-  const FC_PRESETS = [
-    { label:'CH₄ (Neutral C)', el:'C', bonds:4, lp:0, note:'Standard neutral carbon: 4 bonds, 0 LP → FC = 0, full octet (8 e⁻).' },
-    { label:'CH₃⁺ (Carbocation)', el:'C', bonds:3, lp:0, note:'Electron-deficient carbon (6 e⁻ sextet, FC = +1) — strong electrophile in Sₙ1/E1 reactions!' },
-    { label:'CH₃⁻ (Carbanion)', el:'C', bonds:3, lp:1, note:'Electron-rich carbon (8 e⁻, FC = −1) — strong nucleophile & base (like Grignard reagents).' },
-    { label:'NH₄⁺ (Ammonium)', el:'N', bonds:4, lp:0, note:'Nitrogen uses its lone pair to grab H⁺ → 4 bonds, 0 LP, FC = +1 (still a valid 8 e⁻ octet!).' },
-    { label:'H₃O⁺ (Hydronium)', el:'O', bonds:3, lp:1, note:'Protonated water/alcohol: O has 3 bonds + 1 LP → FC = +1, making –OH₂⁺ a great leaving group!' },
-    { label:'OH⁻ (Hydroxide)', el:'O', bonds:1, lp:3, note:'Oxygen with 1 bond + 3 LP → FC = −1. Classic strong base & nucleophile.' },
-    { label:'BH₄⁻ (Borohydride)', el:'B', bonds:4, lp:0, note:'Boron accepts a 4th bond (H⁻) → FC = −1, turning NaBH₄ into a selective C=O reducer!' }
+  const VSEPR_PRESETS = [
+    ['CO₂', 2, 0], ['BF₃', 3, 0], ['SO₂', 2, 1], ['CH₄', 4, 0],
+    ['NH₃', 3, 1], ['H₂O', 2, 2], ['PCl₅', 5, 0], ['SF₄', 4, 1],
+    ['ClF₃', 3, 2], ['XeF₂', 2, 3], ['SF₆', 6, 0], ['BrF₅', 5, 1], ['XeF₄', 4, 2]
   ];
 
-  const BOND_MODES = {
-    single: {
-      title:'Single Bond (C–C) — 1 σ Bond', th:'พันธะเดี่ยว (1 ซิกมา)',
-      len:'154 pm', energy:'347 kJ/mol', hyb:'sp³ – sp³',
-      freeRot:true,
-      desc:'Head-on orbital overlap along the internuclear axis stays 100% intact at any twist angle → FREE rotation around C–C!'
-    },
-    double: {
-      title:'Double Bond (C=C) — 1 σ + 1 π Bond', th:'พันธะคู่ (1 ซิกมา + 1 พาย)',
-      len:'134 pm', energy:'614 kJ/mol', hyb:'sp² – sp²',
-      freeRot:false,
-      desc:'Side-by-side p-orbital overlap (π bond) requires parallel p-orbitals. Twisting to 90° breaks the π bond (~264 kJ/mol) → LOCKED geometry (cis/trans isomers)!'
-    },
-    triple: {
-      title:'Triple Bond (C≡C) — 1 σ + 2 π Bonds', th:'พันธะสาม (1 ซิกมา + 2 พาย)',
-      len:'120 pm', energy:'839 kJ/mol', hyb:'sp – sp',
-      freeRot:false,
-      desc:'Two perpendicular π clouds wrap a tight cylinder around the linear sp–sp σ bond → shortest, strongest carbon-carbon bond.'
+  // Unit 3D vectors for SN 2..6. Ordered so lone pairs ALWAYS take the chemically exact low-repulsion sites first!
+  function getVSEPRVectors(bp, lp) {
+    const sn = bp + lp;
+    const S3 = Math.sqrt(3) / 2;
+    const T = 1 / Math.sqrt(3);
+    let slots = [];
+    if (sn === 2) {
+      slots = [[-1, 0, 0], [1, 0, 0]];
+    } else if (sn === 3) {
+      slots = [[0, -1, 0], [S3, 0.5, 0], [-S3, 0.5, 0]];
+    } else if (sn === 4) {
+      slots = [[0, -1, 0], [0.943, 0.333, 0], [-0.471, 0.333, 0.816], [-0.471, 0.333, -0.816]];
+    } else if (sn === 5) {
+      // Equatorial slots first (indices 0,1,2) so LPs occupy equatorial sites before axial (3,4)!
+      slots = [[1, 0, 0], [-0.5, 0, S3], [-0.5, 0, -S3], [0, -1, 0], [0, 1, 0]];
+    } else {
+      // Top & bottom opposite first (indices 0,1) so 2 LPs sit 180° trans in Square Planar!
+      slots = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
     }
-  };
+    const items = [];
+    slots.forEach((vec, idx) => {
+      const len = Math.hypot(vec[0], vec[1], vec[2]) || 1;
+      items.push({
+        x: vec[0] / len, y: vec[1] / len, z: vec[2] / len,
+        kind: idx < lp ? 'lp' : 'bond'
+      });
+    });
+    return items;
+  }
+
+  const FC_ATOMS = [
+    { el: 'C', v: 4, col: '#15803d', defB: 4, defLP: 0 },
+    { el: 'N', v: 5, col: '#ca8a04', defB: 3, defLP: 1 },
+    { el: 'O', v: 6, col: '#dc2626', defB: 2, defLP: 2 },
+    { el: 'B', v: 3, col: '#9a3412', defB: 3, defLP: 0 },
+    { el: 'F', v: 7, col: '#0f766e', defB: 1, defLP: 3 },
+    { el: 'Cl', v: 7, col: '#0f766e', defB: 1, defLP: 3 },
+    { el: 'P', v: 5, col: '#c2410c', defB: 3, defLP: 1 },
+    { el: 'S', v: 6, col: '#b45309', defB: 2, defLP: 2 }
+  ];
+
+  const FC_PRESETS = [
+    { lbl: 'CH₃⁺ (Carbocation)', el: 'C', b: 3, lp: 0 },
+    { lbl: 'CH₃⁻ (Carbanion)',   el: 'C', b: 3, lp: 1 },
+    { lbl: 'NH₄⁺ (Ammonium)',    el: 'N', b: 4, lp: 0 },
+    { lbl: 'H₃O⁺ (Hydronium)',   el: 'O', b: 3, lp: 1 },
+    { lbl: 'OH⁻ (Hydroxide)',    el: 'O', b: 1, lp: 3 },
+    { lbl: 'BH₄⁻ (Borohydride)', el: 'B', b: 4, lp: 0 }
+  ];
+
+  const SIGMA_MODES = [
+    {
+      id: 1, name: 'Single Bond (C–C)', hyb: 'sp³', sigma: 1, pi: 0, len: '154 pm', energy: '347 kJ/mol',
+      rot: 'Free Rotation (12 kJ/mol)',
+      short: '1 head-on σ bond — cylindrically symmetrical so groups spin freely!',
+      info: 'Head-on overlap of sp³ orbitals stays unbroken at every twist angle (0°–360°). This allows alkanes to adopt staggered and eclipsed conformations at room temperature.'
+    },
+    {
+      id: 2, name: 'Double Bond (C=C)', hyb: 'sp²', sigma: 1, pi: 1, len: '134 pm', energy: '614 kJ/mol',
+      rot: 'LOCKED (264 kJ/mol barrier)',
+      short: '1 σ + 1 side-by-side π bond — twisting breaks π overlap (cis/trans locked!).',
+      info: 'Twisting a C=C bond to 90° puts the two parallel 2p orbitals perpendicular, destroying the π bond. That high rotational barrier locks cis (Z) and trans (E) alkene isomers in place.'
+    },
+    {
+      id: 3, name: 'Triple Bond (C≡C)', hyb: 'sp', sigma: 1, pi: 2, len: '120 pm', energy: '839 kJ/mol',
+      rot: 'Linear 180° Cylinder',
+      short: '1 σ + 2 perpendicular π bonds — shortest, strongest C–C bond!',
+      info: 'Two orthogonal π clouds (up–down and front–back) wrap the sp carbon axis in a 180° electron-rich cylinder, making alkynes linear with no cis/trans isomers.'
+    }
+  ];
 
   const bState = {
-    subTab: 'vsepr', // 'vsepr' | 'fc' | 'sigmapi'
-    x: 4, e: 0,
-    fcEl: 'C', fcBonds: 4, fcLP: 0, fcNote: FC_PRESETS[0].note,
-    bondKind: 'double', rotDeg: 0
+    subTab: 'vsepr', // 'vsepr' | 'fc' | 'sigma'
+    bp: 4, lp: 0,
+    vseprView: '3d', // '2d' | '3d'
+    autoSpin: true,
+    rotX: 0.35, rotY: 0.45,
+    fcEl: 'N', fcB: 4, fcLP: 0,
+    bondOrd: 2, twistDeg: 0,
+    tabsVisited: new Set(['vsepr'])
   };
 
   let screenEl = null;
+  let animRaf = 0;
+  let dragging3D = false, lastX = 0, lastY = 0;
 
-  function renderVseprSVG(x, e) {
+  function stop3DLoop() {
+    if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
+  }
+
+  /* --- 2D VSEPR SVG --- */
+  function renderVsepr2DSVG(bp, lp) {
     const isPaper = document.body.classList.contains('paper-theme');
-    const bondCol = isPaper ? '#1e293b' : '#cbd5e1';
-    const txtCol = isPaper ? '#0f172a' : '#f8fafc';
-    const cx = 130, cy = 110, R = 64;
-    const sn = x + e;
-
-    const SLOTS = {
-      2: [{ dx:-1, dy:0, d:'plane' }, { dx:1, dy:0, d:'plane' }],
-      3: [{ dx:0, dy:-1, d:'plane' }, { dx:-0.866, dy:0.5, d:'plane' }, { dx:0.866, dy:0.5, d:'plane' }],
-      4: [{ dx:0, dy:-1, d:'plane' }, { dx:-0.92, dy:0.38, d:'plane' }, { dx:0.62, dy:0.74, d:'wedge' }, { dx:0.72, dy:-0.12, d:'dash' }],
-      5: [{ dx:0, dy:-1, d:'plane' }, { dx:0, dy:1, d:'plane' }, { dx:0.95, dy:0, d:'plane' }, { dx:-0.65, dy:0.42, d:'wedge' }, { dx:-0.62, dy:-0.36, d:'dash' }],
-      6: [{ dx:0, dy:-1, d:'plane' }, { dx:0, dy:1, d:'plane' }, { dx:-0.92, dy:0.25, d:'wedge' }, { dx:0.92, dy:0.25, d:'wedge' }, { dx:-0.78, dy:-0.28, d:'dash' }, { dx:0.78, dy:-0.28, d:'dash' }]
-    };
-
-    const lpOrder = sn === 5 ? [2, 3, 4, 0, 1] : sn === 6 ? [0, 1, 2, 3, 4, 5] : [0, 3, 2, 1];
-    const lpSet = new Set(lpOrder.slice(0, e));
-    const slots = SLOTS[sn] || SLOTS[4];
+    const bCol = isPaper ? '#0f172a' : '#e2e8f0';
+    const cx = 160, cy = 104, R = 64;
+    const vecs = getVSEPRVectors(bp, lp);
     const out = [];
 
-    slots.forEach((s, i) => {
-      const tx = cx + s.dx * R, ty = cy + s.dy * R;
-      if (lpSet.has(i)) {
-        const ang = Math.atan2(s.dy, s.dx) * (180 / Math.PI);
-        out.push(`<g transform="translate(${cx},${cy}) rotate(${ang.toFixed(1)})">
-          <path d="M 12 0 C 34 -22, 66 -18, 66 0 C 66 18, 34 22, 12 0 Z" fill="rgba(250,204,21,0.25)" stroke="#eab308" stroke-width="1.6" stroke-dasharray="4 3"/>
-          <circle cx="48" cy="-5.5" r="3.4" fill="#eab308" stroke="#0f172a" stroke-width="0.9"/>
-          <circle cx="48" cy="5.5" r="3.4" fill="#eab308" stroke="#0f172a" stroke-width="0.9"/>
+    vecs.forEach((v) => {
+      const px = cx + v.x * R;
+      const py = cy + v.y * R;
+      if (v.kind === 'lp') {
+        const mx = cx + v.x * 42, my = cy + v.y * 42;
+        const ang = Math.atan2(v.y, v.x) * (180 / Math.PI);
+        out.push(`<g transform="translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${ang.toFixed(1)})">
+          <ellipse cx="0" cy="0" rx="22" ry="13" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <circle cx="5" cy="-4" r="3" fill="#fbbf24"/><circle cx="5" cy="4" r="3" fill="#fbbf24"/>
         </g>`);
       } else {
-        if (s.d === 'wedge') {
-          const len = Math.hypot(tx - cx, ty - cy) || 1, nx = -(ty - cy) / len, ny = (tx - cx) / len;
-          out.push(`<polygon points="${cx},${cy} ${(tx + nx * 7).toFixed(1)},${(ty + ny * 7).toFixed(1)} ${(tx - nx * 7).toFixed(1)},${(ty - ny * 7).toFixed(1)}" fill="${bondCol}" opacity="0.92"/>`);
-        } else if (s.d === 'dash') {
-          out.push(`<line x1="${cx}" y1="${cy}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${bondCol}" stroke-width="5.5" stroke-dasharray="3.5 4"/>`);
+        const dx = px - cx, dy = py - cy, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+        if (v.z > 0.35) {
+          out.push(`<polygon points="${cx},${cy} ${(px + nx * 6).toFixed(1)},${(py + ny * 6).toFixed(1)} ${(px - nx * 6).toFixed(1)},${(py - ny * 6).toFixed(1)}" fill="${bCol}"/>`);
+        } else if (v.z < -0.35) {
+          out.push(`<line x1="${cx}" y1="${cy}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="${bCol}" stroke-width="5.5" stroke-dasharray="3.5 4"/>`);
         } else {
-          out.push(`<line x1="${cx}" y1="${cy}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${bondCol}" stroke-width="3.4" stroke-linecap="round"/>`);
+          out.push(`<line x1="${cx}" y1="${cy}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="${bCol}" stroke-width="3.6" stroke-linecap="round"/>`);
         }
-        out.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="15" fill="#10b981" stroke="#a7f3d0" stroke-width="2"/>`);
-        out.push(`<text x="${tx.toFixed(1)}" y="${(ty + 5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-weight="900" font-size="13">X</text>`);
+        out.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="15" fill="#0284c7" stroke="#bae6fd" stroke-width="1.8"/>`);
+        out.push(`<text x="${px.toFixed(1)}" y="${(py + 5).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="13" font-weight="900">X</text>`);
       }
     });
 
-    const axLbl = `AX${toSub(x)}${e > 0 ? 'E' + (e > 1 ? toSub(e) : '') : ''}`;
-    out.push(`<circle cx="${cx}" cy="${cy}" r="20" fill="#0284c7" stroke="#7dd3fc" stroke-width="2.2"/>`);
-    out.push(`<text x="${cx}" y="${cy + 5.5}" text-anchor="middle" fill="#ffffff" font-weight="900" font-size="15">A</text>`);
-    out.push(`<text x="${cx}" y="210" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${axLbl} • SN = ${sn} • Wedge = front, Dash = back</text>`);
-    return `<svg viewBox="0 0 260 220" style="width:240px;height:205px;display:block;margin:0 auto;">${out.join('')}</svg>`;
+    out.push(`<circle cx="${cx}" cy="${cy}" r="19" fill="#15803d" stroke="#86efac" stroke-width="2"/>`);
+    out.push(`<text x="${cx}" y="${cy + 5.5}" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">A</text>`);
+    return `<svg viewBox="0 0 320 208" style="width:100%;max-width:340px;height:204px;display:block;margin:0 auto;">${out.join('')}</svg>`;
   }
 
-  function renderFormalChargeSVG(el, bonds, lp, fc) {
-    const isPaper = document.body.classList.contains('paper-theme');
-    const bondCol = isPaper ? '#1e293b' : '#cbd5e1';
-    const cx = 110, cy = 100, out = [];
-    const totalSlots = Math.max(1, bonds + lp);
-    const items = [];
-    for (let i = 0; i < bonds; i++) items.push('bond');
-    for (let i = 0; i < lp; i++) items.push('lp');
+  /* --- 3D INTERACTIVE VSEPR CANVAS --- */
+  function drawVsepr3DFrame() {
+    if (!screenEl || bState.subTab !== 'vsepr' || bState.vseprView !== '3d' || !screenEl.classList.contains('show')) {
+      stop3DLoop(); return;
+    }
+    const cvs = screenEl.querySelector('#vsepr3dCanvas');
+    if (!cvs) { stop3DLoop(); return; }
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
 
-    items.forEach((kind, idx) => {
-      const a = -Math.PI / 2 + (idx * Math.PI * 2) / totalSlots;
-      if (kind === 'bond') {
-        const x1 = cx + Math.cos(a) * 24, y1 = cy + Math.sin(a) * 24;
-        const x2 = cx + Math.cos(a) * 68, y2 = cy + Math.sin(a) * 68;
-        out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${bondCol}" stroke-width="3.6" stroke-linecap="round"/>`);
-        out.push(`<circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="7" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="1.5"/>`);
+    if (bState.autoSpin && !dragging3D) bState.rotY += 0.011;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = cvs.clientWidth || 320, H = cvs.clientHeight || 204;
+    if (cvs.width !== Math.round(W * dpr) || cvs.height !== Math.round(H * dpr)) {
+      cvs.width = Math.round(W * dpr); cvs.height = Math.round(H * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const isPaper = document.body.classList.contains('paper-theme');
+    ctx.fillStyle = isPaper ? '#f8fafc' : '#070d19';
+    ctx.fillRect(0, 0, W, H);
+
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.34;
+    const cosY = Math.cos(bState.rotY), sinY = Math.sin(bState.rotY);
+    const cosX = Math.cos(bState.rotX), sinX = Math.sin(bState.rotX);
+
+    const project = (x, y, z) => {
+      const x1 = x * cosY + z * sinY;
+      const z1 = -x * sinY + z * cosY;
+      const y2 = y * cosX - z1 * sinX;
+      const z2 = y * sinX + z1 * cosX;
+      const persp = 3.6 / (3.6 - z2 * 0.72);
+      return { sx: cx + x1 * R * persp, sy: cy + y2 * R * persp, z: z2, scale: persp };
+    };
+
+    const vecs = getVSEPRVectors(bState.bp, bState.lp);
+    const drawList = [{ kind: 'center', p: project(0, 0, 0) }];
+    vecs.forEach((v) => {
+      drawList.push({ kind: v.kind, p: project(v.x, v.y, v.z), mid: project(v.x * 0.58, v.y * 0.58, v.z * 0.58) });
+    });
+
+    // Painter's depth sort (back to front)
+    drawList.sort((a, b) => a.p.z - b.p.z);
+
+    const centerP = project(0, 0, 0);
+
+    for (const item of drawList) {
+      if (item.kind === 'bond') {
+        // Draw cylinder bond from center to X
+        ctx.beginPath();
+        ctx.moveTo(centerP.sx, centerP.sy);
+        ctx.lineTo(item.p.sx, item.p.sy);
+        ctx.strokeStyle = isPaper ? '#334155' : '#cbd5e1';
+        ctx.lineWidth = Math.max(3, 5.5 * item.p.scale);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Shaded 3D ligand sphere
+        const rad = 16 * item.p.scale;
+        const grad = ctx.createRadialGradient(item.p.sx - rad * 0.32, item.p.sy - rad * 0.32, rad * 0.15, item.p.sx, item.p.sy, rad);
+        grad.addColorStop(0, '#7dd3fc');
+        grad.addColorStop(0.55, '#0284c7');
+        grad.addColorStop(1, '#0c4a6e');
+        ctx.beginPath(); ctx.arc(item.p.sx, item.p.sy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = grad; ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.font = `900 ${Math.round(12 * item.p.scale)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('X', item.p.sx, item.p.sy + 0.5);
+      } else if (item.kind === 'lp') {
+        // Translucent glowing 3D lone-pair lobe
+        const ang = Math.atan2(item.p.sy - centerP.sy, item.p.sx - centerP.sx);
+        const rx = 21 * item.mid.scale, ry = 13 * item.mid.scale;
+        ctx.save();
+        ctx.translate(item.mid.sx, item.mid.sy);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Two electron dots inside the lobe
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(rx * 0.25, -4, 3 * item.mid.scale, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(rx * 0.25, 4, 3 * item.mid.scale, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else {
+        // Central atom A sphere
+        const rad = 20 * item.p.scale;
+        const grad = ctx.createRadialGradient(item.p.sx - rad * 0.32, item.p.sy - rad * 0.32, rad * 0.15, item.p.sx, item.p.sy, rad);
+        grad.addColorStop(0, '#86efac');
+        grad.addColorStop(0.55, '#15803d');
+        grad.addColorStop(1, '#052e16');
+        ctx.beginPath(); ctx.arc(item.p.sx, item.p.sy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = grad; ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.font = '900 14px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('A', item.p.sx, item.p.sy + 0.5);
+      }
+    }
+
+    ctx.fillStyle = isPaper ? '#64748b' : '#94a3b8';
+    ctx.font = '700 10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Drag to rotate 3D', 10, H - 10);
+
+    animRaf = requestAnimationFrame(drawVsepr3DFrame);
+  }
+
+  function bind3DCanvas() {
+    stop3DLoop();
+    if (!screenEl || bState.subTab !== 'vsepr' || bState.vseprView !== '3d') return;
+    const cvs = screenEl.querySelector('#vsepr3dCanvas');
+    if (!cvs) return;
+    cvs.style.touchAction = 'none';
+    cvs.addEventListener('pointerdown', (ev) => {
+      dragging3D = true; lastX = ev.clientX; lastY = ev.clientY;
+      try { cvs.setPointerCapture(ev.pointerId); } catch (_) {}
+    });
+    cvs.addEventListener('pointermove', (ev) => {
+      if (!dragging3D) return;
+      bState.rotY += (ev.clientX - lastX) * 0.012;
+      bState.rotX = Math.max(-1.45, Math.min(1.45, bState.rotX + (ev.clientY - lastY) * 0.012));
+      lastX = ev.clientX; lastY = ev.clientY;
+    });
+    const endDrag = () => { dragging3D = false; };
+    cvs.addEventListener('pointerup', endDrag);
+    cvs.addEventListener('pointercancel', endDrag);
+    drawVsepr3DFrame();
+  }
+
+  /* --- FORMAL CHARGE & SIGMA/PI SVGS --- */
+  function renderFormalChargeSVG(atom, b, lp) {
+    const isPaper = document.body.classList.contains('paper-theme');
+    const bCol = isPaper ? '#0f172a' : '#e2e8f0';
+    const fc = atom.v - 2 * lp - b;
+    const tot = b + lp, cx = 130, cy = 96;
+    const out = [];
+    for (let i = 0; i < tot; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / Math.max(1, tot);
+      if (i < b) {
+        out.push(`<line x1="${cx}" y1="${cy}" x2="${(cx + Math.cos(a) * 62).toFixed(1)}" y2="${(cy + Math.sin(a) * 62).toFixed(1)}" stroke="${bCol}" stroke-width="3.6" stroke-linecap="round"/>`);
       } else {
         const lx = cx + Math.cos(a) * 38, ly = cy + Math.sin(a) * 38;
         const tx = -Math.sin(a) * 5.5, ty = Math.cos(a) * 5.5;
-        out.push(`<circle cx="${(lx + tx).toFixed(1)}" cy="${(ly + ty).toFixed(1)}" r="4" fill="#fbbf24" stroke="#0f172a" stroke-width="1"/>`);
-        out.push(`<circle cx="${(lx - tx).toFixed(1)}" cy="${(ly - ty).toFixed(1)}" r="4" fill="#fbbf24" stroke="#0f172a" stroke-width="1"/>`);
+        out.push(`<circle cx="${(lx + tx).toFixed(1)}" cy="${(ly + ty).toFixed(1)}" r="3.6" fill="#fbbf24" stroke="#0f172a" stroke-width="1"/>`);
+        out.push(`<circle cx="${(lx - tx).toFixed(1)}" cy="${(ly - ty).toFixed(1)}" r="3.6" fill="#fbbf24" stroke="#0f172a" stroke-width="1"/>`);
       }
-    });
-
-    const ringCol = fc === 0 ? '#10b981' : fc > 0 ? '#ef4444' : '#3b82f6';
-    out.push(`<circle cx="${cx}" cy="${cy}" r="24" fill="#1e293b" stroke="${ringCol}" stroke-width="3"/>`);
-    out.push(`<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#ffffff" font-size="18" font-weight="900">${el}</text>`);
+    }
+    out.push(`<circle cx="${cx}" cy="${cy}" r="22" fill="${atom.col}" stroke="#f8fafc" stroke-width="2"/>`);
+    out.push(`<text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#fff" font-size="16" font-weight="900">${atom.el}</text>`);
     if (fc !== 0) {
       const qTxt = (Math.abs(fc) > 1 ? Math.abs(fc) : '') + (fc > 0 ? '+' : '−');
-      out.push(`<circle cx="${cx + 22}" cy="${cy - 20}" r="12" fill="${fc > 0 ? '#dc2626' : '#2563eb'}" stroke="#ffffff" stroke-width="1.5"/>`);
-      out.push(`<text x="${cx + 22}" y="${cy - 16}" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="900">${qTxt}</text>`);
+      out.push(`<circle cx="${cx + 22}" cy="${cy - 20}" r="12" fill="${fc > 0 ? '#dc2626' : '#2563eb'}" stroke="#fff" stroke-width="1.5"/>`);
+      out.push(`<text x="${cx + 22}" y="${cy - 16}" text-anchor="middle" fill="#fff" font-size="11" font-weight="900">${qTxt}</text>`);
     }
-    return `<svg viewBox="0 0 220 200" style="width:205px;height:185px;display:block;margin:0 auto;">${out.join('')}</svg>`;
+    return `<svg viewBox="0 0 260 192" style="width:100%;max-width:260px;height:184px;display:block;margin:0 auto;">${out.join('')}</svg>`;
   }
 
-  function renderSigmaPiSVG(kind, deg) {
+  function renderSigmaPiSVG(ord, twist) {
     const isPaper = document.body.classList.contains('paper-theme');
-    const txt = isPaper ? '#0f172a' : '#e2e8f0';
-    const rad = (deg * Math.PI) / 180;
-    const overlap = Math.abs(Math.cos(rad));
-    const broken = kind !== 'single' && overlap < 0.35;
-    const piCol = broken ? '#ef4444' : '#a855f7';
-    const rightScaleY = Math.max(0.24, Math.abs(Math.cos(rad)));
-    const rightSkewX = Math.sin(rad) * 18;
+    const txt = isPaper ? '#0f172a' : '#f8fafc';
+    const overlap = Math.cos((twist * Math.PI) / 180);
+    const broken = ord >= 2 && twist > 25;
+    const piAlpha = Math.max(0.08, Math.abs(overlap) * 0.55);
+    const rShift = Math.sin((twist * Math.PI) / 180) * 26;
 
-    const out = [];
-    out.push(`<ellipse cx="180" cy="95" rx="68" ry="15" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="2"/>`);
-    out.push(`<text x="180" y="99" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="900">σ (Head-On)</text>`);
-
-    if (kind === 'double' || kind === 'triple') {
-      out.push(`<ellipse cx="115" cy="56" rx="14" ry="26" fill="rgba(168,85,247,0.32)" stroke="${piCol}" stroke-width="1.8"/>`);
-      out.push(`<ellipse cx="115" cy="134" rx="14" ry="26" fill="rgba(168,85,247,0.18)" stroke="${piCol}" stroke-width="1.8"/>`);
-      out.push(`<g transform="translate(245,95)">
-        <ellipse cx="${rightSkewX.toFixed(1)}" cy="${(-39 * rightScaleY).toFixed(1)}" rx="${(14 + Math.abs(Math.sin(rad)) * 10).toFixed(1)}" ry="${(26 * rightScaleY).toFixed(1)}" fill="rgba(168,85,247,0.32)" stroke="${piCol}" stroke-width="1.8"/>
-        <ellipse cx="${(-rightSkewX).toFixed(1)}" cy="${(39 * rightScaleY).toFixed(1)}" rx="${(14 + Math.abs(Math.sin(rad)) * 10).toFixed(1)}" ry="${(26 * rightScaleY).toFixed(1)}" fill="rgba(168,85,247,0.18)" stroke="${piCol}" stroke-width="1.8"/>
-      </g>`);
-      out.push(`<path d="M 128 46 Q 180 34 232 46" fill="none" stroke="${piCol}" stroke-width="${(1.5 + overlap * 3).toFixed(1)}" opacity="${(0.2 + overlap * 0.8).toFixed(2)}" stroke-dasharray="${broken ? '4 5' : 'none'}"/>`);
-      out.push(`<path d="M 128 144 Q 180 156 232 144" fill="none" stroke="${piCol}" stroke-width="${(1.5 + overlap * 3).toFixed(1)}" opacity="${(0.2 + overlap * 0.8).toFixed(2)}" stroke-dasharray="${broken ? '4 5' : 'none'}"/>`);
-      out.push(`<text x="180" y="24" text-anchor="middle" fill="${piCol}" font-size="11" font-weight="800">${broken ? '⚠️ π-Overlap Broken at ' + deg + '°!' : 'π Overlap: ' + Math.round(overlap * 100) + '%'}</text>`);
-    } else {
-      const hy = Math.cos(rad) * 44, hx = Math.sin(rad) * 16;
-      out.push(`<line x1="115" y1="95" x2="88" y2="52" stroke="${txt}" stroke-width="2.6"/><circle cx="88" cy="52" r="8" fill="#1e3a8a"/><text x="88" y="55" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">H</text>`);
-      out.push(`<line x1="245" y1="95" x2="${(268 + hx).toFixed(1)}" y2="${(95 - hy).toFixed(1)}" stroke="${txt}" stroke-width="2.6"/><circle cx="${(268 + hx).toFixed(1)}" cy="${(95 - hy).toFixed(1)}" r="8" fill="#1e3a8a"/><text x="${(268 + hx).toFixed(1)}" y="${(98 - hy).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">H</text>`);
-      out.push(`<text x="180" y="24" text-anchor="middle" fill="#10b981" font-size="11" font-weight="800">✓ σ-Overlap 100% Intact — Free Rotation (${deg}°)</text>`);
-    }
-
-    if (kind === 'triple') {
-      out.push(`<path d="M 124 78 Q 180 68 236 78" fill="none" stroke="#f97316" stroke-width="2.4" stroke-dasharray="5 3"/>`);
-      out.push(`<path d="M 124 112 Q 180 122 236 112" fill="none" stroke="#f97316" stroke-width="2.4" stroke-dasharray="5 3"/>`);
-      out.push(`<text x="180" y="178" text-anchor="middle" fill="#fb923c" font-size="10.5" font-weight="800">+ 2nd Perpendicular π Bond (Front/Back)</text>`);
-    }
-
-    out.push(`<circle cx="115" cy="95" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/><text x="115" y="100" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>`);
-    out.push(`<circle cx="245" cy="95" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/><text x="245" y="100" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>`);
-
-    return `<svg viewBox="0 0 360 190" style="width:100%;max-width:440px;height:185px;display:block;margin:0 auto;">${out.join('')}</svg>`;
-  }
-
-  function updateSigmaPiLive() {
-    if (!screenEl) return;
-    const bm = BOND_MODES[bState.bondKind] || BOND_MODES.double;
-    const wrap = screenEl.querySelector('#bvSigmaWrap');
-    if (wrap) wrap.innerHTML = renderSigmaPiSVG(bState.bondKind, bState.rotDeg);
-    const lbl = screenEl.querySelector('#bvRotLbl');
-    if (lbl) lbl.innerHTML = `Twist Right Carbon: <b>${bState.rotDeg}°</b> ${bm.freeRot ? '(Free Rotation!)' : '(Try twisting to 90° to test π overlap)'}`;
-  }
-
-  function setVseprDomain(nx, ne, changed) {
-    let x = Math.max(2, Math.min(6, nx));
-    let e = Math.max(0, Math.min(3, ne));
-    if (changed === 'e') {
-      while (x + e > 6 && x > 2) x--;
-    } else {
-      while (x + e > 6 && e > 0) e--;
-    }
-    if (!VSEPR_TABLE[`${x}-${e}`]) return;
-    bState.x = x; bState.e = e;
-    render();
+    return `<svg viewBox="0 0 340 175" style="width:100%;max-width:360px;height:172px;display:block;margin:0 auto;">
+      ${ord >= 2 ? `
+        <rect x="92" y="28" width="156" height="24" rx="12" fill="rgba(168,85,247,${piAlpha.toFixed(2)})" stroke="#c084fc" stroke-dasharray="${broken ? '4 4' : 'none'}"/>
+        <rect x="92" y="122" width="156" height="24" rx="12" fill="rgba(168,85,247,${piAlpha.toFixed(2)})" stroke="#c084fc" stroke-dasharray="${broken ? '4 4' : 'none'}"/>
+        <text x="170" y="44" text-anchor="middle" fill="#e9d5ff" font-size="10.5" font-weight="800">${broken ? '💥 π Bond Broken!' : 'π Overlap (Above & Below)'}</text>
+      ` : ''}
+      ${ord === 3 ? `<ellipse cx="170" cy="88" rx="74" ry="30" fill="none" stroke="#f97316" stroke-width="2" stroke-dasharray="5 3"/>` : ''}
+      <ellipse cx="170" cy="88" rx="66" ry="14" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="2"/>
+      <text x="170" y="92" text-anchor="middle" fill="${txt}" font-size="11" font-weight="900">σ Bond (Head-On)</text>
+      <circle cx="96" cy="88" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/>
+      <text x="96" y="93" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>
+      <circle cx="244" cy="88" r="18" fill="#15803d" stroke="#86efac" stroke-width="2"/>
+      <text x="244" y="93" text-anchor="middle" fill="#fff" font-size="14" font-weight="900">C</text>
+      <line x1="244" y1="70" x2="${(244 + rShift).toFixed(1)}" y2="38" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="${(244 + rShift).toFixed(1)}" cy="36" r="6" fill="#fbbf24"/>
+      <text x="170" y="166" text-anchor="middle" fill="${broken ? '#f87171' : '#34d399'}" font-size="11" font-weight="800">
+        Twist Angle: ${twist}° • ${ord === 1 ? 'Free Spin ✓' : broken ? 'Energy Penalty: +' + Math.round((1 - Math.abs(overlap)) * 264) + ' kJ/mol!' : 'Locked Flat (0°)'}
+      </text>
+    </svg>`;
   }
 
   function render() {
     if (!screenEl) return;
+    stop3DLoop();
     let body = '';
 
     if (bState.subTab === 'vsepr') {
-      const info = VSEPR_TABLE[`${bState.x}-${bState.e}`] || VSEPR_TABLE['4-0'];
-      const presets = [
-        ['CO₂',2,0], ['BF₃',3,0], ['SO₂',2,1], ['CH₄',4,0], ['NH₃',3,1],
-        ['H₂O',2,2], ['PCl₅',5,0], ['SF₄',4,1], ['ClF₃',3,2], ['SF₆',6,0], ['XeF₄',4,2]
-      ];
+      const key = `${bState.bp}-${bState.lp}`;
+      const shape = VSEPR_TABLE[key] || VSEPR_TABLE['4-0'];
+      const sn = bState.bp + bState.lp;
+      const axFormula = `AX${bState.bp}${bState.lp > 0 ? 'E' + (bState.lp > 1 ? bState.lp : '') : ''}`;
+
       body = `
         <div class="pt-detail-grid">
-          <div class="bohr-card">
-            <span class="card-title">📐 3D VSEPR Geometry</span>
-            ${renderVseprSVG(bState.x, bState.e)}
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;">
-              <span class="hint-text">Bonds (X):</span>
-              <button type="button" class="btn xs" data-vx="-1">−</button>
-              <b>${bState.x}</b>
-              <button type="button" class="btn xs" data-vx="1">+</button>
-              <span class="hint-text" style="margin-left:6px;">Lone Pairs (E):</span>
-              <button type="button" class="btn xs" data-ve="-1">−</button>
-              <b>${bState.e}</b>
-              <button type="button" class="btn xs" data-ve="1">+</button>
+          <div class="bohr-card" style="gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:6px;">
+              <span class="card-title">🌐 VSEPR ${bState.vseprView.toUpperCase()} Model</span>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <button type="button" class="btn xs ${bState.vseprView === '2d' ? 'active primary' : ''}" data-vdim="2d">2D</button>
+                <button type="button" class="btn xs ${bState.vseprView === '3d' ? 'active purple' : ''}" data-vdim="3d">🧊 3D</button>
+                ${bState.vseprView === '3d' ? `<button type="button" class="btn xs ${bState.autoSpin ? 'active' : ''}" id="vseprSpinBtn">↻</button>` : ''}
+                <button type="button" class="vh-info-btn" data-binfo="vsepr" title="Explain VSEPR">i</button>
+              </div>
+            </div>
+            ${bState.vseprView === '3d'
+              ? '<canvas id="vsepr3dCanvas" style="width:100%;max-width:340px;height:204px;border-radius:10px;border:1.5px solid var(--ui-border);display:block;margin:0 auto;cursor:grab;"></canvas>'
+              : renderVsepr2DSVG(bState.bp, bState.lp)}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+              <span class="btn xs" style="pointer-events:none;">Bonds (X): <b>${bState.bp}</b></span>
+              <button type="button" class="btn xs" data-vstep="bp:-1">−</button>
+              <button type="button" class="btn xs" data-vstep="bp:1">+</button>
+              <span class="btn xs amber" style="pointer-events:none;">Lone Pairs (E): <b>${bState.lp}</b></span>
+              <button type="button" class="btn xs" data-vstep="lp:-1">−</button>
+              <button type="button" class="btn xs" data-vstep="lp:1">+</button>
             </div>
           </div>
+
           <div class="pt-info-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
               <div>
-                <h3 style="margin:0;font-size:18px;">${info.name} <span class="th-lbl">• ${info.th}</span></h3>
-                <span class="fg-pill" style="margin-top:4px;">e⁻ Geometry: ${info.eGeom}</span>
+                <h3 style="margin:0;font-size:17px;">${shape.name} <span class="th-lbl">• ${shape.th}</span></h3>
+                <span class="fg-pill" style="margin-top:4px;">${axFormula} • Steric # = ${sn}</span>
               </div>
-              ${info.mol ? `<button type="button" class="btn xs emerald" data-open3d="${info.mol}">🧊 Open ${info.mol} in 3D</button>` : ''}
+              ${shape.open ? `<button type="button" class="btn xs emerald" data-bopen="${shape.open}">🛠️ Open in Lab</button>` : ''}
             </div>
             <div class="math-grid">
-              <div class="stat-tile"><span class="stat-k">Hybridization</span><span class="stat-v ok">${info.hyb}</span></div>
-              <div class="stat-tile"><span class="stat-k">Bond Angle</span><span class="stat-v">${info.angle}</span></div>
-              <div class="stat-tile"><span class="stat-k">Examples</span><span class="stat-v" style="font-size:12px;">${info.ex}</span></div>
+              <div class="stat-tile"><span class="stat-k">Hybridization</span><span class="stat-v ok">${shape.hyb}</span></div>
+              <div class="stat-tile"><span class="stat-k">Bond Angle</span><span class="stat-v">${shape.angle}</span></div>
+              <div class="stat-tile"><span class="stat-k">Examples</span><span class="stat-v" style="font-size:11px;">${shape.ex}</span></div>
             </div>
-            <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${info.note}</p>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
-              ${presets.map(([lbl, px, pe]) => `<button type="button" class="btn xs ${bState.x === px && bState.e === pe ? 'active' : ''}" data-vpre="${px}:${pe}">${lbl}</button>`).join('')}
+            <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${shape.short}</p>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">
+              ${VSEPR_PRESETS.map(([lbl, bp, lp]) => `<button type="button" class="btn xs ${bState.bp === bp && bState.lp === lp ? 'active' : ''}" data-vpre="${bp}:${lp}">${lbl}</button>`).join('')}
             </div>
           </div>
         </div>`;
     } else if (bState.subTab === 'fc') {
-      const meta = FC_ELEMENTS[bState.fcEl] || FC_ELEMENTS.C;
-      const nonBondE = bState.fcLP * 2;
-      const fc = meta.v - nonBondE - bState.fcBonds;
-      const totalE = bState.fcBonds * 2 + nonBondE;
-      const octetMsg =
-        totalE === 8 ? '✓ Full Octet (8 e⁻ — Stable!)' :
-        totalE < 8 ? `⚠️ Incomplete Octet (${totalE} e⁻ — Electron-Deficient)` :
-        meta.p2 ? `🚫 Octet Violation (${totalE} e⁻! Period 2 atoms cannot exceed 8 e⁻)` :
-        `✨ Expanded Octet (${totalE} e⁻ — Allowed for Period 3+)`;
-      const octetCol = totalE === 8 ? '#10b981' : (meta.p2 && totalE > 8) ? '#ef4444' : '#f59e0b';
+      const atom = FC_ATOMS.find((a) => a.el === bState.fcEl) || FC_ATOMS[1];
+      const fc = atom.v - 2 * bState.fcLP - bState.fcB;
+      const eTotal = 2 * bState.fcLP + 2 * bState.fcB;
+      const octMsg = eTotal === 8 ? '✓ Complete Octet (8 e⁻)' : eTotal < 8 ? `⚠️ Electron Deficient (${eTotal} e⁻)` : `⚡ Expanded Octet (${eTotal} e⁻)`;
 
       body = `
         <div class="pt-detail-grid">
           <div class="bohr-card">
-            <span class="card-title">⚡ Lewis Atom &amp; Charge</span>
-            ${renderFormalChargeSVG(bState.fcEl, bState.fcBonds, bState.fcLP, fc)}
-            <span style="font-size:11.5px;font-weight:800;color:${octetCol};text-align:center;">${octetMsg}</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+              <span class="card-title">⚡ Formal Charge Visual</span>
+              <button type="button" class="vh-info-btn" data-binfo="fc" title="Explain Formal Charge">i</button>
+            </div>
+            ${renderFormalChargeSVG(atom, bState.fcB, bState.fcLP)}
+            <span class="hint-text">FC = ${atom.v} − 2(${bState.fcLP}) − ${bState.fcB} = <b style="color:var(--accent);">${fc > 0 ? '+' + fc : fc}</b></span>
           </div>
+
           <div class="pt-info-card">
-            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-              <span class="hint-text">Element:</span>
-              ${Object.keys(FC_ELEMENTS).map((sym) => `<button type="button" class="btn xs ${bState.fcEl === sym ? 'active' : ''}" data-fcel="${sym}">${sym}</button>`).join('')}
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${FC_ATOMS.map((a) => `<button type="button" class="btn xs ${a.el === atom.el ? 'active primary' : ''}" data-fcel="${a.el}">${a.el} (V=${a.v})</button>`).join('')}
             </div>
             <div class="bond-lab-grid">
-              <div class="formula-box" style="flex-direction:row;align-items:center;justify-content:space-between;">
-                <span class="formula-label">Bonds (B): <b>${bState.fcBonds}</b></span>
-                <div style="display:flex;gap:4px;">
-                  <button type="button" class="btn xs" data-fcb="-1">−</button>
-                  <button type="button" class="btn xs" data-fcb="1">+</button>
-                </div>
-              </div>
-              <div class="formula-box" style="flex-direction:row;align-items:center;justify-content:space-between;">
-                <span class="formula-label">Lone Pairs (LP): <b>${bState.fcLP}</b></span>
-                <div style="display:flex;gap:4px;">
-                  <button type="button" class="btn xs" data-fclp="-1">−</button>
-                  <button type="button" class="btn xs" data-fclp="1">+</button>
-                </div>
-              </div>
+              <label class="formula-box"><span class="formula-label">Bonds (B): <b>${bState.fcB}</b></span><input type="range" min="0" max="6" value="${bState.fcB}" id="fcBSlider"/></label>
+              <label class="formula-box"><span class="formula-label">Lone Pairs (LP): <b>${bState.fcLP}</b></span><input type="range" min="0" max="4" value="${bState.fcLP}" id="fcLPSlider"/></label>
             </div>
-            <div class="pt-config-box">
-              FC = V (${meta.v}) − Nonbonding e⁻ (${nonBondE}) − Bonds (${bState.fcBonds}) = <b style="color:${fc === 0 ? '#10b981' : fc > 0 ? '#f87171' : '#38bdf8'};font-size:15px;">${fc > 0 ? '+' + fc : fc}</b>
+            <div class="math-grid">
+              <div class="stat-tile"><span class="stat-k">Formal Charge</span><span class="stat-v ${fc === 0 ? 'ok' : 'warn'}">${fc > 0 ? '+' + fc : fc}</span></div>
+              <div class="stat-tile"><span class="stat-k">Octet Check</span><span class="stat-v" style="font-size:11px;">${octMsg}</span></div>
+              <div class="stat-tile"><span class="stat-k">Formula</span><span class="stat-v" style="font-size:11px;">V − 2LP − B</span></div>
             </div>
-            <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${bState.fcNote}</p>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              ${FC_PRESETS.map((p, i) => `<button type="button" class="btn xs" data-fcpre="${i}">${p.label}</button>`).join('')}
+              ${FC_PRESETS.map((pr, i) => `<button type="button" class="btn xs" data-fcpre="${i}">${pr.lbl}</button>`).join('')}
             </div>
           </div>
         </div>`;
     } else {
-      const bm = BOND_MODES[bState.bondKind] || BOND_MODES.double;
+      const m = SIGMA_MODES.find((x) => x.id === bState.bondOrd) || SIGMA_MODES[1];
       body = `
         <div class="card">
           <div class="card-header">
-            <span class="card-title">🔄 ${bm.title} <span class="th-lbl">• ${bm.th}</span></span>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <button type="button" class="btn xs ${bState.bondKind === 'single' ? 'active' : ''}" data-bkind="single">C–C Single (σ)</button>
-              <button type="button" class="btn xs ${bState.bondKind === 'double' ? 'active' : ''}" data-bkind="double">C=C Double (σ+π)</button>
-              <button type="button" class="btn xs ${bState.bondKind === 'triple' ? 'active' : ''}" data-bkind="triple">C≡C Triple (σ+2π)</button>
+            <span class="card-title">🔄 σ vs. π Bonds &amp; Rotational Barrier</span>
+            <div style="display:flex;gap:5px;align-items:center;">
+              ${SIGMA_MODES.map((sm) => `<button type="button" class="btn xs ${sm.id === bState.bondOrd ? 'active primary' : ''}" data-sbord="${sm.id}">${sm.name.split(' ')[0]}</button>`).join('')}
+              <button type="button" class="vh-info-btn" data-binfo="sigma" title="Explain σ vs π">i</button>
             </div>
           </div>
-          <div id="bvSigmaWrap">${renderSigmaPiSVG(bState.bondKind, bState.rotDeg)}</div>
+          ${renderSigmaPiSVG(bState.bondOrd, bState.twistDeg)}
           <label class="formula-box">
-            <span id="bvRotLbl" class="formula-label">Twist Right Carbon: <b>${bState.rotDeg}°</b> ${bm.freeRot ? '(Free Rotation!)' : '(Try twisting to 90° to test π overlap)'}</span>
-            <input type="range" min="0" max="180" step="5" value="${bState.rotDeg}" id="bvRotSlider" />
+            <span class="formula-label">Twist Right Carbon (${bState.twistDeg}°)</span>
+            <input type="range" min="0" max="90" value="${bState.twistDeg}" id="sigmaTwistSlider"/>
           </label>
           <div class="math-grid">
-            <div class="stat-tile"><span class="stat-k">Bond Length</span><span class="stat-v">${bm.len}</span></div>
-            <div class="stat-tile"><span class="stat-k">Bond Energy</span><span class="stat-v ok">${bm.energy}</span></div>
-            <div class="stat-tile"><span class="stat-k">Hybridization</span><span class="stat-v">${bm.hyb}</span></div>
+            <div class="stat-tile"><span class="stat-k">Composition</span><span class="stat-v ok">${m.sigma}σ + ${m.pi}π</span></div>
+            <div class="stat-tile"><span class="stat-k">Length / Energy</span><span class="stat-v" style="font-size:11.5px;">${m.len} • ${m.energy}</span></div>
+            <div class="stat-tile"><span class="stat-k">Rotation</span><span class="stat-v ${bState.bondOrd === 2 ? 'warn' : 'ok'}" style="font-size:11px;">${m.rot}</span></div>
           </div>
-          <p style="margin:0;font-size:12.5px;line-height:1.45;">💡 ${bm.desc}</p>
+          <p style="margin:0;font-size:12.5px;">💡 ${m.short}</p>
         </div>`;
     }
 
     screenEl.innerHTML = `
       <div class="pt-subtabs">
         <div class="pt-tab-group">
-          <button type="button" class="btn sm ${bState.subTab === 'vsepr' ? 'active' : ''}" data-bvtab="vsepr">📐 VSEPR &amp; Hybridization</button>
-          <button type="button" class="btn sm ${bState.subTab === 'fc' ? 'active' : ''}" data-bvtab="fc">⚡ Formal Charge Lab</button>
-          <button type="button" class="btn sm ${bState.subTab === 'sigmapi' ? 'active' : ''}" data-bvtab="sigmapi">🔄 σ vs. π Rotation</button>
+          <button type="button" class="btn sm ${bState.subTab === 'vsepr' ? 'active' : ''}" data-btab="vsepr">🌐 VSEPR 2D/3D</button>
+          <button type="button" class="btn sm ${bState.subTab === 'fc' ? 'active' : ''}" data-btab="fc">⚡ Formal Charge</button>
+          <button type="button" class="btn sm ${bState.subTab === 'sigma' ? 'active' : ''}" data-btab="sigma">🔄 σ vs. π Rotation</button>
         </div>
       </div>
       ${body}`;
+
+    if (bState.subTab === 'vsepr' && bState.vseprView === '3d') bind3DCanvas();
   }
 
   function mount() {
@@ -380,44 +508,74 @@
       icon: '🔗',
       label: 'Bonding & VSEPR',
       th: 'พันธะและรูปร่าง',
-      render
+      render,
+      onHide: stop3DLoop
     });
     if (!screenEl) return;
 
     screenEl.addEventListener('click', (ev) => {
-      const tab = ev.target.closest('[data-bvtab]');
-      if (tab) { bState.subTab = tab.dataset.bvtab; render(); return; }
-      const vx = ev.target.closest('[data-vx]');
-      if (vx) { setVseprDomain(bState.x + Number(vx.dataset.vx), bState.e, 'x'); return; }
-      const ve = ev.target.closest('[data-ve]');
-      if (ve) { setVseprDomain(bState.x, bState.e + Number(ve.dataset.ve), 'e'); return; }
-      const vp = ev.target.closest('[data-vpre]');
-      if (vp) { const [px, pe] = vp.dataset.vpre.split(':').map(Number); setVseprDomain(px, pe, 'pre'); return; }
-      const o3 = ev.target.closest('[data-open3d]');
-      if (o3 && global.ChemSubjects) { global.ChemSubjects.openInOrganicBuilder(o3.dataset.open3d); return; }
-
-      const fce = ev.target.closest('[data-fcel]');
-      if (fce) { bState.fcEl = fce.dataset.fcel; bState.fcNote = `Custom ${FC_ELEMENTS[bState.fcEl].name} atom — adjust Bonds and Lone Pairs to inspect Formal Charge.`; render(); return; }
-      const fcb = ev.target.closest('[data-fcb]');
-      if (fcb) { bState.fcBonds = Math.max(0, Math.min(6, bState.fcBonds + Number(fcb.dataset.fcb))); render(); return; }
-      const fcl = ev.target.closest('[data-fclp]');
-      if (fcl) { bState.fcLP = Math.max(0, Math.min(4, bState.fcLP + Number(fcl.dataset.fclp))); render(); return; }
-      const fcp = ev.target.closest('[data-fcpre]');
-      if (fcp) {
-        const p = FC_PRESETS[Number(fcp.dataset.fcpre)];
-        if (p) { bState.fcEl = p.el; bState.fcBonds = p.bonds; bState.fcLP = p.lp; bState.fcNote = p.note; render(); }
+      const infoBtn = ev.target.closest('[data-binfo]');
+      if (infoBtn && global.ChemInfoPop) {
+        const k = infoBtn.dataset.binfo;
+        if (k === 'vsepr') {
+          const shape = VSEPR_TABLE[`${bState.bp}-${bState.lp}`] || VSEPR_TABLE['4-0'];
+          global.ChemInfoPop.show(infoBtn, `VSEPR: ${shape.name}`, `${shape.info}<br><br><b>Tip:</b> Repulsion order is <b>LP–LP &gt; LP–BP &gt; BP–BP</b>.`);
+        } else if (k === 'fc') {
+          global.ChemInfoPop.show(infoBtn, 'Formal Charge Formula', '<b>FC = Valence e⁻ − 2(Lone Pairs) − Bonds</b>.<br>Neutral organic atoms prefer <b>FC = 0</b> (C: 4 bonds, N: 3 bonds + 1 LP, O: 2 bonds + 2 LP). Non-zero formal charges pinpoint reactive acidic, basic, or nucleophilic sites!');
+        } else {
+          const m = SIGMA_MODES.find((x) => x.id === bState.bondOrd) || SIGMA_MODES[1];
+          global.ChemInfoPop.show(infoBtn, m.name, m.info);
+        }
         return;
       }
 
-      const bk = ev.target.closest('[data-bkind]');
-      if (bk) { bState.bondKind = bk.dataset.bkind; bState.rotDeg = 0; render(); }
+      const tab = ev.target.closest('[data-btab]');
+      if (tab) {
+        bState.subTab = tab.dataset.btab;
+        bState.tabsVisited.add(bState.subTab);
+        global.ChemSubjects.awardStar('bonding', bState.tabsVisited.size);
+        render(); return;
+      }
+      const dim = ev.target.closest('[data-vdim]');
+      if (dim) { bState.vseprView = dim.dataset.vdim; render(); return; }
+      if (ev.target.id === 'vseprSpinBtn') { bState.autoSpin = !bState.autoSpin; render(); return; }
+      const pre = ev.target.closest('[data-vpre]');
+      if (pre) {
+        const [bp, lp] = pre.dataset.vpre.split(':').map(Number);
+        bState.bp = bp; bState.lp = lp;
+        global.ChemSubjects.bumpMission('explore', 1);
+        render(); return;
+      }
+      const step = ev.target.closest('[data-vstep]');
+      if (step) {
+        const [field, d] = step.dataset.vstep.split(':');
+        const nextBP = field === 'bp' ? bState.bp + Number(d) : bState.bp;
+        const nextLP = field === 'lp' ? bState.lp + Number(d) : bState.lp;
+        if (VSEPR_TABLE[`${nextBP}-${nextLP}`]) { bState.bp = nextBP; bState.lp = nextLP; render(); }
+        return;
+      }
+      const openBtn = ev.target.closest('[data-bopen]');
+      if (openBtn) { global.ChemSubjects.openInOrganicBuilder(openBtn.dataset.bopen); return; }
+      const fcEl = ev.target.closest('[data-fcel]');
+      if (fcEl) {
+        const a = FC_ATOMS.find((x) => x.el === fcEl.dataset.fcel);
+        if (a) { bState.fcEl = a.el; bState.fcB = a.defB; bState.fcLP = a.defLP; render(); }
+        return;
+      }
+      const fcPre = ev.target.closest('[data-fcpre]');
+      if (fcPre) {
+        const p = FC_PRESETS[Number(fcPre.dataset.fcpre)];
+        if (p) { bState.fcEl = p.el; bState.fcB = p.b; bState.fcLP = p.lp; render(); }
+        return;
+      }
+      const sb = ev.target.closest('[data-sbord]');
+      if (sb) { bState.bondOrd = Number(sb.dataset.sbord); bState.twistDeg = 0; render(); }
     });
 
     screenEl.addEventListener('input', (ev) => {
-      if (ev.target.id === 'bvRotSlider') {
-        bState.rotDeg = Number(ev.target.value);
-        updateSigmaPiLive();
-      }
+      if (ev.target.id === 'fcBSlider') { bState.fcB = Number(ev.target.value); render(); }
+      else if (ev.target.id === 'fcLPSlider') { bState.fcLP = Number(ev.target.value); render(); }
+      else if (ev.target.id === 'sigmaTwistSlider') { bState.twistDeg = Number(ev.target.value); render(); }
     });
 
     if (typeof MutationObserver !== 'undefined' && document.body) {
@@ -435,5 +593,5 @@
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  global.ChemBondingVSEPR = { version: '1.1.0' };
+  global.ChemBondingVSEPR = { version: '2.0.0' };
 })(typeof window !== 'undefined' ? window : globalThis);

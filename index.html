@@ -6,16 +6,16 @@
   <meta name="theme-color" content="#0b1120" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Valence Organic Chemistry Lab</title>
+  <title>Valence Chemistry Lab</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="styles_mobile.css" />
   <link rel="stylesheet" href="styles_subjects.css" />
 </head>
-<body data-mode="demo">
+<body data-mode="demo" data-subject="organic">
   <div class="app-shell">
 
-    <!-- TOP NAVIGATION BAR -->
+    <!-- LEGACY TOPBAR (Auto-hidden when ☰ Sidebar mounts; buttons remain wired as state hooks) -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon" title="Valence Organic Chemistry">VOC</div>
@@ -683,8 +683,9 @@
   <script src="quiz_mode.js"></script>
   <script src="learner_tools.js"></script>
   <script src="ui_guides.js"></script>
-  <script src="app.js?v=54"></script>
+  <script src="app.js"></script>
   <script src="subj_router.js"></script>
+  <script src="ui_sidebar.js"></script>
   <script src="subj_periodic.js"></script>
   <script src="subj_bonding_vsepr.js"></script>
   <script src="subj_imf_resonance.js"></script>

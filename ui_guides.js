@@ -1,7 +1,10 @@
 /**
- * ui_guides.js v2.1 — Unified UI Theme Sync, Demo Progress & Interactive Hand Tutorials
+ * ui_guides.js v2.2 — Unified UI Theme Sync, Demo Progress, Welcome Tour & Feature Tutorial Hands
  * Consolidates ui_enhancements.js + tutorial_hand.js into one offline-ready module.
- * Exports both window.ChemUI and window.TutorialHand for full backwards compatibility.
+ * Upgrades in v2.2:
+ *  - Added 3-step First-Time Welcome Tour (☰ Menu → 🔬 Lab Pro → 🔥 Daily Streak)
+ *  - Added one-time Feature Hands for 3D VSEPR, Guided Balancer & tucked ⓘ Info popovers
+ *  - Full backwards compatibility for window.ChemUI and window.TutorialHand
  */
 (function (global) {
   'use strict';
@@ -35,23 +38,14 @@
   }
   loadCompletedDemos();
 
-  function isDemoCompleted(idx) {
-    syncCompletedFromStorage();
-    return completedDemos.has(idx);
-  }
-
+  function isDemoCompleted(idx) { syncCompletedFromStorage(); return completedDemos.has(idx); }
   function markDemoCompleted(idx, totalDemos) {
     if (idx < 0 || (totalDemos && idx >= totalDemos) || completedDemos.has(idx)) return false;
     completedDemos.add(idx);
     try { localStorage.setItem(COMPLETED_DEMOS_KEY, JSON.stringify([...completedDemos])); } catch (_) {}
     return true;
   }
-
-  function completedDemoCount() {
-    syncCompletedFromStorage();
-    return completedDemos.size;
-  }
-
+  function completedDemoCount() { syncCompletedFromStorage(); return completedDemos.size; }
   function clearDemoCheckmarks() {
     completedDemos.clear();
     try { localStorage.removeItem(COMPLETED_DEMOS_KEY); } catch (_) {}
@@ -194,7 +188,6 @@
       }).observe(c, { childList: true, subtree: true });
     });
 
-    // Thai-to-English compound bridge for Quiz text inputs
     if (quizScreen && global.ChemI18nTH) {
       const translateQuizInputs = () => {
         let msg = '';
@@ -225,7 +218,7 @@
   }
 
   /* =========================================================================
-   * 3. UNIFIED PER-MODE TUTORIAL HAND & ON-DEMAND HINT ANIMATOR
+   * 3. UNIFIED PER-MODE TUTORIAL HAND, WELCOME TOUR & FEATURE HINTS
    * ========================================================================= */
   const seenModes = new Set();
   (function loadSeen() {
@@ -248,7 +241,7 @@
   let boardCtx = null;
   let active = false, currentFrom = null, currentTo = null, currentOpts = {};
   let activeMode = null, isModeTutorial = false;
-  let delayTimer = null, idleRetryTimer = null, autoHideTimer = null, reposRaf = 0;
+  let delayTimer = null, idleRetryTimer = null, autoHideTimer = null, tourTimer = null, reposRaf = 0;
 
   function hasSeenMode(mode) { return seenModes.has(String(mode || '')); }
   function markModeSeen(mode) {
@@ -265,6 +258,7 @@
   function resetAllTutorials() {
     seenModes.clear();
     isModeTutorial = false;
+    clearTimeout(tourTimer);
     try {
       localStorage.removeItem(SEEN_MODES_KEY);
       localStorage.removeItem(LEGACY_DEMO_KEY);
@@ -324,7 +318,6 @@
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     if (boardCtx && (target.nodeId !== undefined || (target.r !== undefined && target.c !== undefined))) {
-      // Never show board tutorials while a General Chemistry subject screen is open
       if (global.ChemSubjects && global.ChemSubjects.getActive && global.ChemSubjects.getActive() !== 'organic') return null;
       let r = target.r, c = target.c;
       if (target.nodeId !== undefined) {
@@ -358,7 +351,7 @@
 
   function clampLabelX(x) {
     const w = window.innerWidth || 400;
-    const pad = Math.min(115, Math.round(w * 0.28));
+    const pad = Math.min(130, Math.round(w * 0.32));
     return Math.max(pad, Math.min(w - pad, x));
   }
   function clampLabelY(y) {
@@ -383,7 +376,9 @@
       handWrap.style.setProperty('--tut-dy', '0px');
       labelEl.textContent = labelText;
       labelEl.style.left = `${clampLabelX(start.x)}px`;
-      labelEl.style.top = `${clampLabelY(start.y - 44)}px`;
+      // Place label below target if near top edge (like compact header buttons)
+      const ly = start.y < 76 ? start.y + 42 : start.y - 44;
+      labelEl.style.top = `${clampLabelY(ly)}px`;
       labelEl.style.display = labelText ? 'block' : 'none';
       return true;
     }
@@ -435,6 +430,7 @@
         autoHideTimer = setTimeout(() => {
           if (opts.markOnEnd && activeMode) markModeSeen(activeMode);
           hide();
+          if (typeof opts.onEnd === 'function') opts.onEnd();
         }, opts.duration);
       }
     }, opts.delay ?? 120);
@@ -465,19 +461,101 @@
   function pauseForInteraction(retryFn) {
     const wasDemo = isModeTutorial && activeMode === 'demo' && !hasSeenMode('demo');
     if (isModeTutorial && activeMode && activeMode !== 'demo') markModeSeen(activeMode);
+    clearTimeout(tourTimer);
     hide();
     if (wasDemo && typeof retryFn === 'function') {
       idleRetryTimer = setTimeout(() => { if (!hasSeenMode('demo')) retryFn(); }, 2400);
     }
   }
 
-  // Auto-dismiss non-demo tutorials on first pointer tap anywhere
+  /* --- FIRST-TIME 3-STEP WELCOME TOUR & CONTEXTUAL FEATURE HANDS --- */
+  function runWelcomeTour(force = false) {
+    if (!force && hasSeenMode('welcome_tour')) return false;
+    const steps = [
+      { sel: '#vhMenuBtn',      label: '1/3 • Tap ☰ for Modes, Lessons, Codex & Settings' },
+      { sel: '#vhTopLabBtn',    label: '2/3 • Pro Lab-Bench: Buffers, IR/NMR & SVG Export' },
+      { sel: '#vhTopStreakBtn', label: '3/3 • Track your Daily Streak & Missions!' }
+    ];
+    let idx = 0;
+    const playStep = () => {
+      if (!force && hasSeenMode('welcome_tour')) return;
+      if (idx >= steps.length) { markModeSeen('welcome_tour'); return; }
+      const st = steps[idx++];
+      if (!document.querySelector(st.sel)) { playStep(); return; }
+      show(st.sel, null, {
+        kind: 'tap',
+        mode: 'welcome_tour',
+        isModeTutorial: true,
+        label: st.label,
+        delay: idx === 1 ? 650 : 250,
+        duration: 3200,
+        markOnEnd: idx >= steps.length,
+        onEnd: () => { if (idx < steps.length) tourTimer = setTimeout(playStep, 180); }
+      });
+    };
+    playStep();
+    return true;
+  }
+
+  function checkFeatureHands() {
+    if (active) return;
+    // Feature Hand 1: 3D VSEPR drag hint
+    const v3d = document.getElementById('vsepr3dCanvas');
+    if (v3d && v3d.offsetParent !== null && !hasSeenMode('feat_vsepr3d')) {
+      const r = v3d.getBoundingClientRect();
+      if (r.width > 60) {
+        show(
+          { x: r.left + r.width * 0.34, y: r.top + r.height * 0.5 },
+          { x: r.left + r.width * 0.68, y: r.top + r.height * 0.48 },
+          { mode: 'feat_vsepr3d', isModeTutorial: true, label: 'Drag to spin 3D VSEPR model!', delay: 350, duration: 4200, markOnEnd: true }
+        );
+        return;
+      }
+    }
+    // Feature Hand 2: Guided Balancer Next Step coach
+    const gBtn = document.getElementById('meGuideStepBtn');
+    if (gBtn && gBtn.offsetParent !== null && !hasSeenMode('feat_balancer')) {
+      show('#meGuideStepBtn', null, {
+        kind: 'tap', mode: 'feat_balancer', isModeTutorial: true,
+        label: 'Tap 💡 Next Step for guided balancing hints!', delay: 350, duration: 4200, markOnEnd: true
+      });
+      return;
+    }
+    // Feature Hand 3: Tucked ⓘ info popover button
+    const infoBtn = document.querySelector('.genchem-screen.show .vh-info-btn');
+    if (infoBtn && infoBtn.offsetParent !== null && !hasSeenMode('feat_infopop')) {
+      show(infoBtn, null, {
+        kind: 'tap', mode: 'feat_infopop', isModeTutorial: true,
+        label: 'Tap ⓘ anytime for deeper explanations!', delay: 500, duration: 3800, markOnEnd: true
+      });
+    }
+  }
+
+  // Dismiss non-demo tutorials on first pointer tap anywhere
   document.addEventListener('pointerdown', () => {
+    clearTimeout(tourTimer);
     if (active && isModeTutorial && activeMode && activeMode !== 'demo') {
       markModeSeen(activeMode);
       hide();
     }
   }, true);
+
+  function bootGuides() {
+    // Run welcome tour shortly after sidebar mounts on very first launch
+    if (!hasSeenMode('welcome_tour')) {
+      setTimeout(() => runWelcomeTour(false), 900);
+    }
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      let checkTimer = null;
+      new MutationObserver(() => {
+        clearTimeout(checkTimer);
+        checkTimer = setTimeout(checkFeatureHands, 420);
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', bootGuides);
+  else bootGuides();
 
   /* =========================================================================
    * 4. EXPORTS (Unified ChemUI + TutorialHand)
@@ -494,7 +572,7 @@
     hasCompletedFirstDemo: () => hasSeenMode('demo'),
     markFirstDemoDone: () => markModeSeen('demo'),
     resetFirstDemoFlag: () => clearModeSeen('demo'),
-    version: '2.1.0'
+    version: '2.2.0'
   };
 
   global.TutorialHand = {
@@ -503,12 +581,13 @@
     markModeSeen,
     clearModeSeen,
     resetAllTutorials,
+    runWelcomeTour,
     startModeTutorial,
     showHint,
     show,
     hide,
     reposition,
     pauseForInteraction,
-    version: '2.1.0'
+    version: '2.2.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
